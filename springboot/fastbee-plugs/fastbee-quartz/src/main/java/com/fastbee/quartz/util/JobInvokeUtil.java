@@ -1,182 +1,198 @@
 package com.fastbee.quartz.util;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.util.LinkedList;
-import java.util.List;
+import com.fastbee.common.constant.Constants;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.common.utils.spring.SpringUtils;
 import com.fastbee.quartz.domain.SysJob;
+import com.fastbee.quartz.task.RyTask;
+import org.springframework.aop.support.AopUtils;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 任务执行工具
- *
- * @author ruoyi
+ * 系统定时任务的调用解析、授权和执行。
  */
-public class JobInvokeUtil
-{
-    /**
-     * 执行方法
-     *
-     * @param sysJob 系统任务
-     */
-    public static void invokeMethod(SysJob sysJob) throws Exception
-    {
-        String invokeTarget = sysJob.getInvokeTarget();
-        String beanName = getBeanName(invokeTarget);
-        String methodName = getMethodName(invokeTarget);
-        List<Object[]> methodParams = getMethodParams(invokeTarget);
+public class JobInvokeUtil {
+    private static final String RY_TASK_CLASS = RyTask.class.getName();
+    private static final String DEVICE_JOB_CLASS = "com.fastbee.data.service.impl.DeviceJob";
+    private static final Pattern INVOCATION = Pattern.compile(
+            "([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\.([A-Za-z_$][\\w$]*)(?:\\s*\\((.*)\\))?",
+            Pattern.DOTALL);
+    private static final Pattern INTEGER = Pattern.compile("[+-]?[0-9]+");
+    private static final Pattern LONG = Pattern.compile("[+-]?[0-9]+L");
+    private static final Pattern DOUBLE = Pattern.compile("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?D");
+    private static final Map<String, Class<?>[]> ALLOWED_METHODS = allowedMethods();
 
-        if (!isValidClassName(beanName))
-        {
-            Object bean = SpringUtils.getBean(beanName);
-            invokeMethod(bean, methodName, methodParams);
-        }
-        else
-        {
-            Object bean = Class.forName(beanName).newInstance();
-            invokeMethod(bean, methodName, methodParams);
-        }
+    private static Map<String, Class<?>[]> allowedMethods() {
+        Map<String, Class<?>[]> methods = new HashMap<>();
+        methods.put(RY_TASK_CLASS + ".ryNoParams", new Class<?>[0]);
+        methods.put(RY_TASK_CLASS + ".ryParams", new Class<?>[]{String.class});
+        methods.put(RY_TASK_CLASS + ".ryMultipleParams",
+                new Class<?>[]{String.class, Boolean.class, Long.class, Double.class, Integer.class});
+        methods.put(DEVICE_JOB_CLASS + ".updateSipDeviceOnlineStatus", new Class<?>[]{Integer.class});
+        methods.put(DEVICE_JOB_CLASS + ".syncDeviceStatus", new Class<?>[0]);
+        return Collections.unmodifiableMap(methods);
     }
 
-    /**
-     * 调用任务方法
-     *
-     * @param bean 目标对象
-     * @param methodName 方法名称
-     * @param methodParams 方法参数
-     */
-    private static void invokeMethod(Object bean, String methodName, List<Object[]> methodParams)
-            throws NoSuchMethodException, SecurityException, IllegalAccessException, IllegalArgumentException,
-            InvocationTargetException
-    {
-        if (StringUtils.isNotNull(methodParams) && methodParams.size() > 0)
-        {
-            Method method = bean.getClass().getMethod(methodName, getMethodParamsType(methodParams));
-            method.invoke(bean, getMethodParamsValue(methodParams));
+    public static void validateInvokeTarget(String invokeTarget) {
+        validateInvocation(parseInvocation(invokeTarget));
+    }
+
+    public static void invokeMethod(SysJob sysJob) throws Exception {
+        Invocation invocation = parseInvocation(sysJob.getInvokeTarget());
+        String className = validateInvocation(invocation);
+        String beanName = RY_TASK_CLASS.equals(className) ? "ryTask" : "deviceJob";
+        Object bean = SpringUtils.getBean(beanName);
+        if (!className.equals(AopUtils.getTargetClass(bean).getName())) {
+            throw new ServiceException("任务Bean类型与允许的任务类不匹配");
         }
-        else
-        {
-            Method method = bean.getClass().getMethod(methodName);
-            method.invoke(bean);
+        Method method = bean.getClass().getMethod(invocation.method, getMethodParamsType(invocation.arguments));
+        method.invoke(bean, getMethodParamsValue(invocation.arguments));
+    }
+
+    private static String validateInvocation(Invocation invocation) {
+        String className = invocation.target;
+        if ("ryTask".equals(className)) {
+            className = RY_TASK_CLASS;
+        } else if ("deviceJob".equals(className)) {
+            className = DEVICE_JOB_CLASS;
         }
-    }
-
-    /**
-     * 校验是否为为class包名
-     * 
-     * @param invokeTarget 名称
-     * @return true是 false否
-     */
-    public static boolean isValidClassName(String invokeTarget)
-    {
-        return StringUtils.countMatches(invokeTarget, ".") > 1;
-    }
-
-    /**
-     * 获取bean名称
-     * 
-     * @param invokeTarget 目标字符串
-     * @return bean名称
-     */
-    public static String getBeanName(String invokeTarget)
-    {
-        String beanName = StringUtils.substringBefore(invokeTarget, "(");
-        return StringUtils.substringBeforeLast(beanName, ".");
-    }
-
-    /**
-     * 获取bean方法
-     * 
-     * @param invokeTarget 目标字符串
-     * @return method方法
-     */
-    public static String getMethodName(String invokeTarget)
-    {
-        String methodName = StringUtils.substringBefore(invokeTarget, "(");
-        return StringUtils.substringAfterLast(methodName, ".");
-    }
-
-    /**
-     * 获取method方法参数相关列表
-     * 
-     * @param invokeTarget 目标字符串
-     * @return method方法相关参数列表
-     */
-    public static List<Object[]> getMethodParams(String invokeTarget)
-    {
-        String methodStr = StringUtils.substringBetween(invokeTarget, "(", ")");
-        if (StringUtils.isEmpty(methodStr))
-        {
-            return null;
+        if (!Arrays.asList(Constants.JOB_WHITELIST_STR).contains(className)
+                || StringUtils.containsAnyIgnoreCase(className, Constants.JOB_ERROR_STR)) {
+            throw new ServiceException("任务调用目标不在允许列表中");
         }
-        String[] methodParams = methodStr.split(",(?=([^\"']*[\"'][^\"']*[\"'])*[^\"']*$)");
-        List<Object[]> classs = new LinkedList<>();
-        for (int i = 0; i < methodParams.length; i++)
-        {
-            String str = StringUtils.trimToEmpty(methodParams[i]);
-            // String字符串类型，以'或"开头
-            if (StringUtils.startsWithAny(str, "'", "\""))
-            {
-                classs.add(new Object[] { StringUtils.substring(str, 1, str.length() - 1), String.class });
-            }
-            // boolean布尔类型，等于true或者false
-            else if ("true".equalsIgnoreCase(str) || "false".equalsIgnoreCase(str))
-            {
-                classs.add(new Object[] { Boolean.valueOf(str), Boolean.class });
-            }
-            // long长整形，以L结尾
-            else if (StringUtils.endsWith(str, "L"))
-            {
-                classs.add(new Object[] { Long.valueOf(StringUtils.substring(str, 0, str.length() - 1)), Long.class });
-            }
-            // double浮点类型，以D结尾
-            else if (StringUtils.endsWith(str, "D"))
-            {
-                classs.add(new Object[] { Double.valueOf(StringUtils.substring(str, 0, str.length() - 1)), Double.class });
-            }
-            // 其他类型归类为整形
-            else
-            {
-                classs.add(new Object[] { Integer.valueOf(str), Integer.class });
+        Class<?>[] expected = ALLOWED_METHODS.get(className + "." + invocation.method);
+        if (expected == null || !Arrays.equals(expected, getMethodParamsType(invocation.arguments))) {
+            throw new ServiceException("任务调用方法或参数类型不在允许列表中");
+        }
+        return className;
+    }
+
+    private static Invocation parseInvocation(String invokeTarget) {
+        if (StringUtils.isBlank(invokeTarget) || invokeTarget.length() > 500) {
+            throw new ServiceException("任务调用目标为空或超过500个字符");
+        }
+        Matcher matcher = INVOCATION.matcher(invokeTarget.trim());
+        if (!matcher.matches()) {
+            throw new ServiceException("任务调用格式不正确");
+        }
+        return new Invocation(matcher.group(1), matcher.group(2), parseArguments(matcher.group(3)));
+    }
+
+    private static List<Object[]> parseArguments(String parameters) {
+        List<Object[]> arguments = new ArrayList<>();
+        if (StringUtils.isBlank(parameters)) {
+            return arguments;
+        }
+        char quote = 0;
+        int start = 0;
+        for (int i = 0; i < parameters.length(); i++) {
+            char current = parameters.charAt(i);
+            if (quote != 0) {
+                if (current == quote) {
+                    quote = 0;
+                }
+            } else if (current == '\'' || current == '"') {
+                quote = current;
+            } else if (current == ',') {
+                arguments.add(parseArgument(parameters.substring(start, i).trim()));
+                start = i + 1;
             }
         }
-        return classs;
+        if (quote != 0) {
+            throw new ServiceException("任务字符串参数的引号不完整");
+        }
+        arguments.add(parseArgument(parameters.substring(start).trim()));
+        return arguments;
     }
 
-    /**
-     * 获取参数类型
-     * 
-     * @param methodParams 参数相关列表
-     * @return 参数类型列表
-     */
-    public static Class<?>[] getMethodParamsType(List<Object[]> methodParams)
-    {
-        Class<?>[] classs = new Class<?>[methodParams.size()];
-        int index = 0;
-        for (Object[] os : methodParams)
-        {
-            classs[index] = (Class<?>) os[1];
-            index++;
+    private static Object[] parseArgument(String value) {
+        if (value.length() >= 2 && (value.charAt(0) == '\'' || value.charAt(0) == '"')) {
+            char quote = value.charAt(0);
+            if (value.indexOf(quote, 1) != value.length() - 1) {
+                throw new ServiceException("任务字符串参数格式不正确");
+            }
+            return new Object[]{value.substring(1, value.length() - 1), String.class};
         }
-        return classs;
+        if ("true".equalsIgnoreCase(value) || "false".equalsIgnoreCase(value)) {
+            return new Object[]{Boolean.valueOf(value), Boolean.class};
+        }
+        try {
+            if (LONG.matcher(value).matches()) {
+                return new Object[]{Long.valueOf(value.substring(0, value.length() - 1)), Long.class};
+            }
+            if (DOUBLE.matcher(value).matches()) {
+                Double number = Double.valueOf(value.substring(0, value.length() - 1));
+                if (Double.isFinite(number)) {
+                    return new Object[]{number, Double.class};
+                }
+            }
+            if (INTEGER.matcher(value).matches()) {
+                return new Object[]{Integer.valueOf(value), Integer.class};
+            }
+        } catch (NumberFormatException ex) {
+            throw new ServiceException("任务数值参数超出允许范围");
+        }
+        throw new ServiceException("任务参数必须为字符串、布尔值或有效数值");
     }
 
-    /**
-     * 获取参数值
-     * 
-     * @param methodParams 参数相关列表
-     * @return 参数值列表
-     */
-    public static Object[] getMethodParamsValue(List<Object[]> methodParams)
-    {
-        Object[] classs = new Object[methodParams.size()];
-        int index = 0;
-        for (Object[] os : methodParams)
-        {
-            classs[index] = (Object) os[0];
-            index++;
+    public static boolean isValidClassName(String name) {
+        return name != null && name.matches("(?:[A-Za-z_$][\\w$]*\\.){2,}[A-Za-z_$][\\w$]*");
+    }
+
+    public static String getBeanName(String invokeTarget) {
+        return parseInvocation(invokeTarget).target;
+    }
+
+    public static String getMethodName(String invokeTarget) {
+        return parseInvocation(invokeTarget).method;
+    }
+
+    public static List<Object[]> getMethodParams(String invokeTarget) {
+        List<Object[]> arguments = parseInvocation(invokeTarget).arguments;
+        return arguments.isEmpty() ? null : arguments;
+    }
+
+    public static Class<?>[] getMethodParamsType(List<Object[]> methodParams) {
+        if (methodParams == null) {
+            return new Class<?>[0];
         }
-        return classs;
+        Class<?>[] types = new Class<?>[methodParams.size()];
+        for (int i = 0; i < methodParams.size(); i++) {
+            types[i] = (Class<?>) methodParams.get(i)[1];
+        }
+        return types;
+    }
+
+    public static Object[] getMethodParamsValue(List<Object[]> methodParams) {
+        if (methodParams == null) {
+            return new Object[0];
+        }
+        Object[] values = new Object[methodParams.size()];
+        for (int i = 0; i < methodParams.size(); i++) {
+            values[i] = methodParams.get(i)[0];
+        }
+        return values;
+    }
+
+    private static class Invocation {
+        private final String target;
+        private final String method;
+        private final List<Object[]> arguments;
+
+        private Invocation(String target, String method, List<Object[]> arguments) {
+            this.target = target;
+            this.method = method;
+            this.arguments = arguments;
+        }
     }
 }

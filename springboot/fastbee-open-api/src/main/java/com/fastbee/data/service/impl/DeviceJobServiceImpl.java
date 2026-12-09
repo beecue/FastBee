@@ -2,6 +2,7 @@ package com.fastbee.data.service.impl;
 
 import com.fastbee.common.constant.ScheduleConstants;
 import com.fastbee.common.exception.job.TaskException;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.iot.domain.DeviceJob;
 import com.fastbee.iot.mapper.DeviceJobMapper;
 import com.fastbee.iot.service.IDeviceJobService;
@@ -58,7 +59,11 @@ public class DeviceJobServiceImpl implements IDeviceJobService
         List<SysJob> sysJobList = sysJobMapper.selectJobAll();
         for (SysJob job : sysJobList)
         {
-            com.fastbee.quartz.util.ScheduleUtils.createScheduleJob(scheduler, job);
+            try {
+                com.fastbee.quartz.util.ScheduleUtils.createScheduleJob(scheduler, job);
+            } catch (ServiceException ex) {
+                log.error("跳过非法系统定时任务 jobId={}, reason={}", job.getJobId(), ex.getMessage());
+            }
         }
     }
 

@@ -10,12 +10,11 @@ import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.TriggerBuilder;
 import org.quartz.TriggerKey;
-import com.fastbee.common.constant.Constants;
 import com.fastbee.common.constant.ScheduleConstants;
 import com.fastbee.common.exception.job.TaskException;
 import com.fastbee.common.exception.job.TaskException.Code;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.StringUtils;
-import com.fastbee.common.utils.spring.SpringUtils;
 import com.fastbee.quartz.domain.SysJob;
 
 /**
@@ -59,6 +58,7 @@ public class ScheduleUtils
      */
     public static void createScheduleJob(Scheduler scheduler, SysJob job) throws SchedulerException, TaskException
     {
+        JobInvokeUtil.validateInvokeTarget(job.getInvokeTarget());
         Class<? extends Job> jobClass = getQuartzJobClass(job);
         // 构建job信息
         Long jobId = job.getJobId();
@@ -120,20 +120,21 @@ public class ScheduleUtils
     }
 
     /**
-     * 检查包名是否为白名单配置
+     * 检查完整调用目标和参数是否允许
      * 
      * @param invokeTarget 目标字符串
      * @return 结果
      */
     public static boolean whiteList(String invokeTarget)
     {
-        String packageName = StringUtils.substringBefore(invokeTarget, "(");
-        int count = StringUtils.countMatches(packageName, ".");
-        if (count > 1)
+        try
         {
-            return StringUtils.containsAnyIgnoreCase(invokeTarget, Constants.JOB_WHITELIST_STR);
+            JobInvokeUtil.validateInvokeTarget(invokeTarget);
+            return true;
         }
-        Object obj = SpringUtils.getBean(StringUtils.split(invokeTarget, ".")[0]);
-        return StringUtils.containsAnyIgnoreCase(obj.getClass().getPackage().getName(), Constants.JOB_WHITELIST_STR);
+        catch (ServiceException ex)
+        {
+            return false;
+        }
     }
 }

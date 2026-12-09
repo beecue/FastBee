@@ -162,15 +162,17 @@ public class Constants
     public static final String[] JSON_WHITELIST_STR = { "org.springframework", "com.ruoyi" };
 
     /**
-     * 定时任务白名单配置（仅允许访问的包名，如其他需要可以自行添加）
+     * 定时任务允许的完整类名，具体方法和参数类型由任务执行器校验。
      */
-    public static final String[] JOB_WHITELIST_STR = { "com.ruoyi.quartz.task" };
+    public static final String[] JOB_WHITELIST_STR = {
+            "com.fastbee.quartz.task.RyTask", "com.fastbee.data.service.impl.DeviceJob"
+    };
 
     /**
      * 定时任务违规的字符
      */
     public static final String[] JOB_ERROR_STR = { "java.net.URL", "javax.naming.InitialContext", "org.yaml.snakeyaml",
-            "org.springframework", "org.apache", "com.ruoyi.common.utils.file", "com.ruoyi.common.config", "com.ruoyi.generator" };
+            "org.springframework", "org.apache", "com.fastbee.common.utils.file", "com.fastbee.common.config", "com.fastbee.generator" };
 
     /**
      * 语言类型

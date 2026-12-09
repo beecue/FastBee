@@ -6,15 +6,20 @@ import org.quartz.JobDataMap;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.fastbee.common.constant.ScheduleConstants;
 import com.fastbee.common.exception.job.TaskException;
+import com.fastbee.common.exception.ServiceException;
+import com.fastbee.common.utils.StringUtils;
 import com.fastbee.quartz.domain.SysJob;
 import com.fastbee.quartz.mapper.SysJobMapper;
 import com.fastbee.quartz.service.ISysJobService;
 import com.fastbee.quartz.util.CronUtils;
+import com.fastbee.quartz.util.JobInvokeUtil;
 import com.fastbee.quartz.util.ScheduleUtils;
 
 /**
@@ -25,6 +30,7 @@ import com.fastbee.quartz.util.ScheduleUtils;
 @Service
 public class SysJobServiceImpl implements ISysJobService
 {
+    private static final Logger log = LoggerFactory.getLogger(SysJobServiceImpl.class);
     @Autowired
     private Scheduler scheduler;
 
@@ -41,7 +47,11 @@ public class SysJobServiceImpl implements ISysJobService
         List<SysJob> jobList = jobMapper.selectJobAll();
         for (SysJob job : jobList)
         {
-            ScheduleUtils.createScheduleJob(scheduler, job);
+            try {
+                ScheduleUtils.createScheduleJob(scheduler, job);
+            } catch (ServiceException ex) {
+                log.error("跳过非法系统定时任务 jobId={}, reason={}", job.getJobId(), ex.getMessage());
+            }
         }
     }
 
@@ -98,6 +108,8 @@ public class SysJobServiceImpl implements ISysJobService
     @Transactional(rollbackFor = Exception.class)
     public int resumeJob(SysJob job) throws SchedulerException
     {
+        job = requireJob(job.getJobId());
+        JobInvokeUtil.validateInvokeTarget(job.getInvokeTarget());
         Long jobId = job.getJobId();
         String jobGroup = job.getJobGroup();
         job.setStatus(ScheduleConstants.Status.NORMAL.getValue());
@@ -177,9 +189,13 @@ public class SysJobServiceImpl implements ISysJobService
     public boolean run(SysJob job) throws SchedulerException
     {
         boolean result = false;
-        Long jobId = job.getJobId();
-        String jobGroup = job.getJobGroup();
         SysJob properties = selectJobById(job.getJobId());
+        if (properties == null) {
+            return false;
+        }
+        JobInvokeUtil.validateInvokeTarget(properties.getInvokeTarget());
+        Long jobId = properties.getJobId();
+        String jobGroup = properties.getJobGroup();
         // 参数
         JobDataMap dataMap = new JobDataMap();
         dataMap.put(ScheduleConstants.TASK_PROPERTIES, properties);
@@ -201,6 +217,7 @@ public class SysJobServiceImpl implements ISysJobService
     @Transactional(rollbackFor = Exception.class)
     public int insertJob(SysJob job) throws SchedulerException, TaskException
     {
+        JobInvokeUtil.validateInvokeTarget(job.getInvokeTarget());
         job.setStatus(ScheduleConstants.Status.PAUSE.getValue());
         int rows = jobMapper.insertJob(job);
         if (rows > 0)
@@ -219,11 +236,13 @@ public class SysJobServiceImpl implements ISysJobService
     @Transactional(rollbackFor = Exception.class)
     public int updateJob(SysJob job) throws SchedulerException, TaskException
     {
-        SysJob properties = selectJobById(job.getJobId());
+        SysJob properties = requireJob(job.getJobId());
+        String target = StringUtils.isEmpty(job.getInvokeTarget()) ? properties.getInvokeTarget() : job.getInvokeTarget();
+        JobInvokeUtil.validateInvokeTarget(target);
         int rows = jobMapper.updateJob(job);
         if (rows > 0)
         {
-            updateSchedulerJob(job, properties.getJobGroup());
+            updateSchedulerJob(requireJob(job.getJobId()), properties.getJobGroup());
         }
         return rows;
     }
@@ -236,6 +255,7 @@ public class SysJobServiceImpl implements ISysJobService
      */
     public void updateSchedulerJob(SysJob job, String jobGroup) throws SchedulerException, TaskException
     {
+        JobInvokeUtil.validateInvokeTarget(job.getInvokeTarget());
         Long jobId = job.getJobId();
         // 判断是否存在
         JobKey jobKey = ScheduleUtils.getJobKey(jobId, jobGroup);
@@ -245,6 +265,14 @@ public class SysJobServiceImpl implements ISysJobService
             scheduler.deleteJob(jobKey);
         }
         ScheduleUtils.createScheduleJob(scheduler, job);
+    }
+
+    private SysJob requireJob(Long jobId) {
+        SysJob job = selectJobById(jobId);
+        if (job == null) {
+            throw new ServiceException("定时任务不存在");
+        }
+        return job;
     }
 
     /**
