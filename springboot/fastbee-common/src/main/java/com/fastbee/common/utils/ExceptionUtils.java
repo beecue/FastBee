@@ -2,7 +2,8 @@ package com.fastbee.common.utils;
 
 import lombok.NoArgsConstructor;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.http.HttpServletRequest;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 
@@ -10,12 +11,13 @@ import java.io.StringWriter;
 public class ExceptionUtils {
 
 
+    /** 获取业务异常或Jakarta容器派发的异常，保留业务属性优先级。 */
     public static Throwable getThrowable(HttpServletRequest request) {
         Throwable ex = null;
         if(request.getAttribute("exception") != null) {
             ex = (Throwable)request.getAttribute("exception");
-        } else if(request.getAttribute("javax.servlet.error.exception") != null) {
-            ex = (Throwable)request.getAttribute("javax.servlet.error.exception");
+        } else if(request.getAttribute(RequestDispatcher.ERROR_EXCEPTION) != null) {
+            ex = (Throwable)request.getAttribute(RequestDispatcher.ERROR_EXCEPTION);
         }
 
         return ex;
