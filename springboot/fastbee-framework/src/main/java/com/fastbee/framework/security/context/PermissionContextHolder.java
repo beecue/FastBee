@@ -19,6 +19,11 @@ public class PermissionContextHolder
                 RequestAttributes.SCOPE_REQUEST);
     }
 
+    public static void clearContext() {
+        RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes != null) attributes.removeAttribute(PERMISSION_CONTEXT_ATTRIBUTES, RequestAttributes.SCOPE_REQUEST);
+    }
+
     public static String getContext()
     {
         return Convert.toStr(RequestContextHolder.currentRequestAttributes().getAttribute(PERMISSION_CONTEXT_ATTRIBUTES,

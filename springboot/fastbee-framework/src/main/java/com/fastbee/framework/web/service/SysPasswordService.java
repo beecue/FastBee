@@ -3,7 +3,6 @@ package com.fastbee.framework.web.service;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
 import com.fastbee.common.constant.CacheConstants;
 import com.fastbee.common.constant.Constants;
@@ -15,7 +14,6 @@ import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.framework.manager.AsyncManager;
 import com.fastbee.framework.manager.factory.AsyncFactory;
-import com.fastbee.framework.security.context.AuthenticationContextHolder;
 
 /**
  * 登录密码方法
@@ -45,11 +43,9 @@ public class SysPasswordService
         return CacheConstants.PWD_ERR_CNT_KEY + username;
     }
 
-    public void validate(SysUser user)
+    public void validate(SysUser user, String password)
     {
-        Authentication usernamePasswordAuthenticationToken = AuthenticationContextHolder.getContext();
-        String username = usernamePasswordAuthenticationToken.getName();
-        String password = usernamePasswordAuthenticationToken.getCredentials().toString();
+        String username = user.getUserName();
 
         Integer retryCount = redisCache.getCacheObject(getCacheKey(username));
 

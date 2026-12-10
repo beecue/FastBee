@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 新闻资讯对象 news
@@ -13,62 +12,62 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kerwincui
  * @date 2022-04-09
  */
-@ApiModel(value = "News", description = "新闻资讯对象 news")
+@Schema(name = "News", description = "新闻资讯对象 news")
 public class News extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 新闻ID */
-    @ApiModelProperty("新闻ID")
+    @Schema(description = "新闻ID")
     private Long newsId;
 
     /** 标题 */
-    @ApiModelProperty("标题")
+    @Schema(description = "标题")
     @Excel(name = "标题")
     private String title;
 
     /** 内容 */
-    @ApiModelProperty("内容")
+    @Schema(description = "内容")
     @Excel(name = "内容")
     private String content;
 
     /** 图片 */
-    @ApiModelProperty("图片")
+    @Schema(description = "图片")
     @Excel(name = "图片")
     private String imgUrl;
 
     /** 置顶 */
-    @ApiModelProperty("是否置顶")
+    @Schema(description = "是否置顶")
     @Excel(name = "置顶")
     private Integer isTop;
 
     /** 广告 */
-    @ApiModelProperty("广告")
+    @Schema(description = "广告")
     @Excel(name = "广告")
     private Integer isBanner;
 
     /** 分类ID */
-    @ApiModelProperty("分类ID")
+    @Schema(description = "分类ID")
     @Excel(name = "分类ID")
     private Long categoryId;
 
     /** 分类名称 */
-    @ApiModelProperty("分类名称")
+    @Schema(description = "分类名称")
     @Excel(name = "分类名称")
     private String categoryName;
 
     /** 发布 */
-    @ApiModelProperty("新闻状态（0-未发布，1-已发布）")
+    @Schema(description = "新闻状态（0-未发布，1-已发布）")
     @Excel(name = "发布")
     private Integer status;
 
     /** 作者 */
-    @ApiModelProperty("作者")
+    @Schema(description = "作者")
     @Excel(name = "作者")
     private String author;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志")
+    @Schema(description = "删除标志")
     private String delFlag;
 
     public void setNewsId(Long newsId) 

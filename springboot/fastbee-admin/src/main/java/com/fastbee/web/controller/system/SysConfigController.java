@@ -1,15 +1,12 @@
 package com.fastbee.web.controller.system;
 
 import java.util.List;
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.StringUtils;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,13 +25,16 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.system.domain.SysConfig;
 import com.fastbee.system.service.ISysConfigService;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 参数配置 信息操作处理
  *
  * @author ruoyi
  */
-@Api(tags = "参数设置")
+@Tag(name = "参数设置")
 @RestController
 @RequestMapping("/system/config")
 public class SysConfigController extends BaseController
@@ -45,8 +45,8 @@ public class SysConfigController extends BaseController
     /**
      * 获取参数配置列表
      */
-    @ApiOperation("获取参数配置列表")
-    @PreAuthorize("@ss.hasPermi('system:config:list')")
+    @Operation(summary = "获取参数配置列表")
+    @SaCheckPermission("system:config:list")
     @GetMapping("/list")
     public TableDataInfo list(SysConfig config)
     {
@@ -55,9 +55,9 @@ public class SysConfigController extends BaseController
         return getDataTable(list);
     }
 
-    @ApiOperation("导出参数配置列表")
+    @Operation(summary = "导出参数配置列表")
     @Log(title = "参数管理", businessType = BusinessType.EXPORT)
-    @PreAuthorize("@ss.hasPermi('system:config:export')")
+    @SaCheckPermission("system:config:export")
     @PostMapping("/export")
     public void export(HttpServletResponse response, SysConfig config)
     {
@@ -69,8 +69,8 @@ public class SysConfigController extends BaseController
     /**
      * 根据参数编号获取详细信息
      */
-    @ApiOperation("根据参数编号获取详细信息")
-    @PreAuthorize("@ss.hasPermi('system:config:query')")
+    @Operation(summary = "根据参数编号获取详细信息")
+    @SaCheckPermission("system:config:query")
     @GetMapping(value = "/{configId}")
     public AjaxResult getInfo(@PathVariable Long configId)
     {
@@ -80,7 +80,7 @@ public class SysConfigController extends BaseController
     /**
      * 根据参数键名查询参数值
      */
-    @ApiOperation("根据参数键名查询参数值")
+    @Operation(summary = "根据参数键名查询参数值")
     @GetMapping(value = "/configKey/{configKey}")
     public AjaxResult getConfigKey(@PathVariable String configKey)
     {
@@ -90,8 +90,8 @@ public class SysConfigController extends BaseController
     /**
      * 新增参数配置
      */
-    @ApiOperation("新增参数配置")
-    @PreAuthorize("@ss.hasPermi('system:config:add')")
+    @Operation(summary = "新增参数配置")
+    @SaCheckPermission("system:config:add")
     @Log(title = "参数管理", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@Validated @RequestBody SysConfig config)
@@ -107,8 +107,8 @@ public class SysConfigController extends BaseController
     /**
      * 修改参数配置
      */
-    @ApiOperation("修改参数配置")
-    @PreAuthorize("@ss.hasPermi('system:config:edit')")
+    @Operation(summary = "修改参数配置")
+    @SaCheckPermission("system:config:edit")
     @Log(title = "参数管理", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@Validated @RequestBody SysConfig config)
@@ -124,8 +124,8 @@ public class SysConfigController extends BaseController
     /**
      * 删除参数配置
      */
-    @ApiOperation("批量删除参数配置")
-    @PreAuthorize("@ss.hasPermi('system:config:remove')")
+    @Operation(summary = "批量删除参数配置")
+    @SaCheckPermission("system:config:remove")
     @Log(title = "参数管理", businessType = BusinessType.DELETE)
     @DeleteMapping("/{configIds}")
     public AjaxResult remove(@PathVariable Long[] configIds)
@@ -137,8 +137,8 @@ public class SysConfigController extends BaseController
     /**
      * 刷新参数缓存
      */
-    @ApiOperation("刷新参数缓存")
-    @PreAuthorize("@ss.hasPermi('system:config:remove')")
+    @Operation(summary = "刷新参数缓存")
+    @SaCheckPermission("system:config:remove")
     @Log(title = "参数管理", businessType = BusinessType.CLEAN)
     @DeleteMapping("/refreshCache")
     public AjaxResult refreshCache()

@@ -9,12 +9,9 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeSet;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -24,13 +21,16 @@ import com.fastbee.common.constant.CacheConstants;
 import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.system.domain.SysCache;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 缓存监控
  *
  * @author ruoyi
  */
-@Api(tags = "缓存监控")
+@Tag(name = "缓存监控")
 @RestController
 @RequestMapping("/monitor/cache")
 public class CacheController
@@ -40,7 +40,7 @@ public class CacheController
 
     private final static List<SysCache> caches = new ArrayList<SysCache>();
     {
-        caches.add(new SysCache(CacheConstants.LOGIN_TOKEN_KEY, "用户信息"));
+        caches.add(new SysCache(CacheConstants.LOGIN_TOKEN_KEY, "独立应用令牌"));
         caches.add(new SysCache(CacheConstants.SYS_CONFIG_KEY, "配置信息"));
         caches.add(new SysCache(CacheConstants.SYS_DICT_KEY, "数据字典"));
         caches.add(new SysCache(CacheConstants.CAPTCHA_CODE_KEY, "验证码"));
@@ -49,8 +49,8 @@ public class CacheController
         caches.add(new SysCache(CacheConstants.PWD_ERR_CNT_KEY, "密码错误次数"));
     }
 
-    @ApiOperation("获取缓存信息")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "获取缓存信息")
+    @SaCheckPermission("monitor:cache:list")
     @GetMapping()
     public AjaxResult getInfo() throws Exception
     {
@@ -74,16 +74,16 @@ public class CacheController
         return AjaxResult.success(result);
     }
 
-    @ApiOperation("缓存列表")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "缓存列表")
+    @SaCheckPermission("monitor:cache:list")
     @GetMapping("/getNames")
     public AjaxResult cache()
     {
         return AjaxResult.success(caches);
     }
 
-    @ApiOperation("键名列表")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "键名列表")
+    @SaCheckPermission("monitor:cache:list")
     @GetMapping("/getKeys/{cacheName}")
     public AjaxResult getCacheKeys(@PathVariable String cacheName)
     {
@@ -91,8 +91,8 @@ public class CacheController
         return AjaxResult.success(new TreeSet<>(cacheKeys));
     }
 
-    @ApiOperation("缓存内容")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "缓存内容")
+    @SaCheckPermission("monitor:cache:list")
     @GetMapping("/getValue/{cacheName}/{cacheKey}")
     public AjaxResult getCacheValue(@PathVariable String cacheName, @PathVariable String cacheKey)
     {
@@ -101,8 +101,8 @@ public class CacheController
         return AjaxResult.success(sysCache);
     }
 
-    @ApiOperation("清理缓存名称")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "清理缓存名称")
+    @SaCheckPermission("monitor:cache:list")
     @DeleteMapping("/clearCacheName/{cacheName}")
     public AjaxResult clearCacheName(@PathVariable String cacheName)
     {
@@ -111,8 +111,8 @@ public class CacheController
         return AjaxResult.success();
     }
 
-    @ApiOperation("清理缓存键名")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "清理缓存键名")
+    @SaCheckPermission("monitor:cache:list")
     @DeleteMapping("/clearCacheKey/{cacheKey}")
     public AjaxResult clearCacheKey(@PathVariable String cacheKey)
     {
@@ -120,8 +120,8 @@ public class CacheController
         return AjaxResult.success();
     }
 
-    @ApiOperation("清理所有缓存内容")
-    @PreAuthorize("@ss.hasPermi('monitor:cache:list')")
+    @Operation(summary = "清理所有缓存内容")
+    @SaCheckPermission("monitor:cache:list")
     @DeleteMapping("/clearCacheAll")
     public AjaxResult clearCacheAll()
     {

@@ -1,11 +1,8 @@
 package com.fastbee.data.controller;
 
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +20,9 @@ import com.fastbee.iot.domain.SocialPlatform;
 import com.fastbee.iot.service.ISocialPlatformService;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.common.core.page.TableDataInfo;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 第三方登录平台控制Controller
@@ -30,7 +30,7 @@ import com.fastbee.common.core.page.TableDataInfo;
  * @author kerwincui
  * @date 2022-04-11
  */
-@Api(tags = "第三方登录平台")
+@Tag(name = "第三方登录平台")
 @RestController
 @RequestMapping("/iot/platform")
 public class SocialPlatformController extends BaseController {
@@ -40,9 +40,9 @@ public class SocialPlatformController extends BaseController {
     /**
      * 查询第三方登录平台控制列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:platform:list')")
+    @SaCheckPermission("iot:platform:list")
     @GetMapping("/list")
-    @ApiOperation("第三方登录平台分页列表")
+    @Operation(summary = "第三方登录平台分页列表")
     public TableDataInfo list(SocialPlatform socialPlatform) {
         startPage();
         List<SocialPlatform> list = socialPlatformService.selectSocialPlatformList(socialPlatform);
@@ -52,8 +52,8 @@ public class SocialPlatformController extends BaseController {
     /**
      * 导出第三方登录平台控制列表
      */
-    @ApiOperation("导出第三方登录平台控制列表")
-    @PreAuthorize("@ss.hasPermi('iot:platform:export')")
+    @Operation(summary = "导出第三方登录平台控制列表")
+    @SaCheckPermission("iot:platform:export")
     @Log(title = "第三方登录平台控制", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, SocialPlatform socialPlatform) {
@@ -65,8 +65,8 @@ public class SocialPlatformController extends BaseController {
     /**
      * 获取第三方登录平台控制详细信息
      */
-    @ApiOperation("获取第三方登录平台控制详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:platform:query')")
+    @Operation(summary = "获取第三方登录平台控制详细信息")
+    @SaCheckPermission("iot:platform:query")
     @GetMapping(value = "/{socialPlatformId}")
     public AjaxResult getInfo(@PathVariable("socialPlatformId") Long socialPlatformId) {
         return AjaxResult.success(socialPlatformService.selectSocialPlatformBySocialPlatformId(socialPlatformId));
@@ -75,8 +75,8 @@ public class SocialPlatformController extends BaseController {
     /**
      * 新增第三方登录平台控制
      */
-    @ApiOperation("新增第三方登录平台控制")
-    @PreAuthorize("@ss.hasPermi('iot:platform:add')")
+    @Operation(summary = "新增第三方登录平台控制")
+    @SaCheckPermission("iot:platform:add")
     @Log(title = "第三方登录平台控制", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody SocialPlatform socialPlatform) {
@@ -87,8 +87,8 @@ public class SocialPlatformController extends BaseController {
     /**
      * 修改第三方登录平台控制
      */
-    @ApiOperation("修改第三方登录平台控制")
-    @PreAuthorize("@ss.hasPermi('iot:platform:edit')")
+    @Operation(summary = "修改第三方登录平台控制")
+    @SaCheckPermission("iot:platform:edit")
     @Log(title = "第三方登录平台控制", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody SocialPlatform socialPlatform) {
@@ -99,8 +99,8 @@ public class SocialPlatformController extends BaseController {
     /**
      * 删除第三方登录平台控制
      */
-    @ApiOperation("删除第三方登录平台控制")
-    @PreAuthorize("@ss.hasPermi('iot:platform:remove')")
+    @Operation(summary = "删除第三方登录平台控制")
+    @SaCheckPermission("iot:platform:remove")
     @Log(title = "第三方登录平台控制", businessType = BusinessType.DELETE)
     @DeleteMapping("/{socialPlatformIds}")
     public AjaxResult remove(@PathVariable Long[] socialPlatformIds) {

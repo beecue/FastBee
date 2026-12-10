@@ -1,11 +1,8 @@
 package com.fastbee.data.controller;
 
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +20,9 @@ import com.fastbee.iot.domain.OauthClientDetails;
 import com.fastbee.iot.service.IOauthClientDetailsService;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.common.core.page.TableDataInfo;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 云云对接Controller
@@ -30,7 +30,7 @@ import com.fastbee.common.core.page.TableDataInfo;
  * @author kerwincui
  * @date 2022-02-07
  */
-@Api(tags = "云云对接")
+@Tag(name = "云云对接")
 @RestController
 @RequestMapping("/iot/clientDetails")
 public class OauthClientDetailsController extends BaseController
@@ -41,8 +41,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 查询云云对接列表
      */
-    @ApiOperation("查询云云对接列表")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:list')")
+    @Operation(summary = "查询云云对接列表")
+    @SaCheckPermission("iot:clientDetails:list")
     @GetMapping("/list")
     public TableDataInfo list(OauthClientDetails oauthClientDetails)
     {
@@ -54,8 +54,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 导出云云对接列表
      */
-    @ApiOperation("导出云云对接列表")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:export')")
+    @Operation(summary = "导出云云对接列表")
+    @SaCheckPermission("iot:clientDetails:export")
     @Log(title = "云云对接", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, OauthClientDetails oauthClientDetails)
@@ -68,8 +68,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 获取云云对接详细信息
      */
-    @ApiOperation("获取云云对接详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:query')")
+    @Operation(summary = "获取云云对接详细信息")
+    @SaCheckPermission("iot:clientDetails:query")
     @GetMapping(value = "/{clientId}")
     public AjaxResult getInfo(@PathVariable("clientId") String clientId)
     {
@@ -79,8 +79,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 新增云云对接
      */
-    @ApiOperation("新增云云对接")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:add')")
+    @Operation(summary = "新增云云对接")
+    @SaCheckPermission("iot:clientDetails:add")
     @Log(title = "云云对接", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody OauthClientDetails oauthClientDetails)
@@ -91,8 +91,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 修改云云对接
      */
-    @ApiOperation("修改云云对接")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:edit')")
+    @Operation(summary = "修改云云对接")
+    @SaCheckPermission("iot:clientDetails:edit")
     @Log(title = "云云对接", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody OauthClientDetails oauthClientDetails)
@@ -103,8 +103,8 @@ public class OauthClientDetailsController extends BaseController
     /**
      * 修改云云对接
      */
-    @ApiOperation("修改云云对接")
-    @PreAuthorize("@ss.hasPermi('iot:clientDetails:remove')")
+    @Operation(summary = "修改云云对接")
+    @SaCheckPermission("iot:clientDetails:remove")
     @Log(title = "云云对接", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{clientIds}")
     public AjaxResult remove(@PathVariable String[] clientIds)

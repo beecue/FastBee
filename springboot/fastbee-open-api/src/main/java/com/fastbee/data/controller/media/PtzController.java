@@ -5,22 +5,22 @@ import com.fastbee.sip.enums.Direct;
 import com.fastbee.sip.model.PtzDirectionInput;
 import com.fastbee.sip.model.PtzscaleInput;
 import com.fastbee.sip.service.IPtzCmdService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 @Slf4j
 @RestController
-@Api(tags = "云台控制")
+@Tag(name = "云台控制")
 @RequestMapping("/sip/ptz")
 public class PtzController {
     @Autowired
     private IPtzCmdService ptzCmdService;
-    @ApiOperation("云台方向控制")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "云台方向控制")
+    @SaCheckPermission("iot:video:list")
     @PostMapping("/direction/{deviceId}/{channelId}")
     public AjaxResult direction(@PathVariable String deviceId, @PathVariable String channelId, @RequestBody PtzDirectionInput ptzDirectionInput) {
         Direct direct = null;
@@ -40,8 +40,8 @@ public class PtzController {
         Integer speed = ptzDirectionInput.getMoveSpeed();
         return AjaxResult.success("success!", ptzCmdService.directPtzCmd(deviceId, channelId, direct, speed));
     }
-    @ApiOperation("云台缩放控制")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "云台缩放控制")
+    @SaCheckPermission("iot:video:list")
     @PostMapping("/scale/{deviceId}/{channelId}")
     public AjaxResult scale(@PathVariable String deviceId, @PathVariable String channelId, @RequestBody PtzscaleInput ptzscaleInput) {
         Direct direct = null;
@@ -55,18 +55,18 @@ public class PtzController {
         Integer speed = ptzscaleInput.getScaleSpeed();
         return AjaxResult.success("success!", ptzCmdService.directPtzCmd(deviceId, channelId, direct, speed));
     }
-    @ApiOperation("云台ptz控制")
+    @Operation(summary = "云台ptz控制")
     @PostMapping("/ptz/{deviceId}/{channelId}/{direct}/{speed}")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @SaCheckPermission("iot:video:list")
     public AjaxResult ptzControl(@PathVariable String deviceId,
                                  @PathVariable String channelId,
                                  @PathVariable Direct direct,
                                  @PathVariable Integer speed) {
         return AjaxResult.success("success!", ptzCmdService.directPtzCmd(deviceId, channelId, direct, speed));
     }
-    @ApiOperation("云台停止控制")
+    @Operation(summary = "云台停止控制")
     @PostMapping("/ptz/{deviceId}/{channelId}/STOP")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @SaCheckPermission("iot:video:list")
     public AjaxResult ptzControlStop(@PathVariable String deviceId,
                                      @PathVariable String channelId) {
         return AjaxResult.success("success!", ptzCmdService.directPtzCmd(deviceId, channelId, Direct.STOP, 0));

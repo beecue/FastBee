@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 设备用户对象 iot_device_user
@@ -13,52 +12,52 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kerwincui
  * @date 2021-12-16
  */
-@ApiModel(value = "DeviceUser", description = "设备用户对象 iot_device_user")
+@Schema(name = "DeviceUser", description = "设备用户对象 iot_device_user")
 public class DeviceUser extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 固件ID */
-    @ApiModelProperty("设备ID")
+    @Schema(description = "设备ID")
     private Long deviceId;
 
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     private Long userId;
 
     /** 设备名称 */
-    @ApiModelProperty("设备名称")
+    @Schema(description = "设备名称")
     @Excel(name = "设备名称")
     private String deviceName;
 
     /** 用户昵称 */
-    @ApiModelProperty("用户昵称")
+    @Schema(description = "用户昵称")
     @Excel(name = "用户昵称")
     private String userName;
 
     /** 是否为设备所有者 */
-    @ApiModelProperty(value = "是否为设备所有者", notes = "0=否，1=是")
+    @Schema(description = "是否为设备所有者" + "；" + "0=否，1=是")
     @Excel(name = "是否为设备所有者")
     private Integer isOwner;
 
     /** 租户ID */
-    @ApiModelProperty("租户ID")
+    @Schema(description = "租户ID")
     private Long tenantId;
 
     /** 租户名称 */
-    @ApiModelProperty("租户名称")
+    @Schema(description = "租户名称")
     private String tenantName;
 
     /** 手机号码 */
-    @ApiModelProperty("手机号码")
+    @Schema(description = "手机号码")
     private String phonenumber;
 
     /** 分享用户设备权限 */
-    @ApiModelProperty("物模型权限")
+    @Schema(description = "物模型权限")
     private String perms;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志（0代表存在 2代表删除）")
+    @Schema(description = "删除标志（0代表存在 2代表删除）")
     private String delFlag;
 
     public String getPerms() {

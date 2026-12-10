@@ -2,64 +2,63 @@ package com.fastbee.quartz.domain;
 
 import java.util.Date;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 定时任务调度日志表 sys_job_log
  * 
  * @author ruoyi
  */
-@ApiModel(value = "SysJobLog", description = "定时任务调度日志表 sys_job_log")
+@Schema(name = "SysJobLog", description = "定时任务调度日志表 sys_job_log")
 public class SysJobLog extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** ID */
-    @ApiModelProperty("ID")
+    @Schema(description = "ID")
     @Excel(name = "日志序号")
     private Long jobLogId;
 
     /** 任务名称 */
-    @ApiModelProperty("任务名称")
+    @Schema(description = "任务名称")
     @Excel(name = "任务名称")
     private String jobName;
 
     /** 任务组名 */
-    @ApiModelProperty("任务组名")
+    @Schema(description = "任务组名")
     @Excel(name = "任务组名")
     private String jobGroup;
 
     /** 调用目标字符串 */
-    @ApiModelProperty("调用目标字符串")
+    @Schema(description = "调用目标字符串")
     @Excel(name = "调用目标字符串")
     private String invokeTarget;
 
     /** 日志信息 */
-    @ApiModelProperty("日志信息")
+    @Schema(description = "日志信息")
     @Excel(name = "日志信息")
     private String jobMessage;
 
     /** 执行状态（0正常 1失败） */
-    @ApiModelProperty("执行状态（0正常 1失败）")
+    @Schema(description = "执行状态（0正常 1失败）")
     @Excel(name = "执行状态", readConverterExp = "0=正常,1=失败")
     private String status;
 
     /** 异常信息 */
-    @ApiModelProperty("异常信息")
+    @Schema(description = "异常信息")
     @Excel(name = "异常信息")
     private String exceptionInfo;
 
     /** 开始时间 */
-    @ApiModelProperty("开始时间")
+    @Schema(description = "开始时间")
     private Date startTime;
 
     /** 停止时间 */
-    @ApiModelProperty("停止时间")
+    @Schema(description = "停止时间")
     private Date stopTime;
 
     public Long getJobLogId()

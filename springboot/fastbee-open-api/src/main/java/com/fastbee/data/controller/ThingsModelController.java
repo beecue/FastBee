@@ -13,16 +13,16 @@ import com.fastbee.iot.model.ImportThingsModelInput;
 import com.fastbee.iot.model.ThingsModelPerm;
 import com.fastbee.iot.model.varTemp.SyncModel;
 import com.fastbee.iot.service.IThingsModelService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Arrays;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 物模型Controller
@@ -32,7 +32,7 @@ import java.util.List;
  */
 @RestController
 @RequestMapping("/iot/model")
-@Api(tags="产品物模型")
+@Tag(name = "产品物模型")
 public class ThingsModelController extends BaseController
 {
     @Autowired
@@ -41,9 +41,9 @@ public class ThingsModelController extends BaseController
     /**
      * 查询物模型列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/list")
-    @ApiOperation("产品物模型分页列表")
+    @Operation(summary = "产品物模型分页列表")
     public TableDataInfo list(ThingsModel thingsModel)
     {
         startPage();
@@ -54,9 +54,9 @@ public class ThingsModelController extends BaseController
     /**
      * 查询物模型对应设备分享权限
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/permList/{productId}")
-    @ApiOperation("查询物模型对应设备分享权限")
+    @Operation(summary = "查询物模型对应设备分享权限")
     public AjaxResult permList(@PathVariable Long productId)
     {
         List<ThingsModelPerm> list = thingsModelService.selectThingsModelPermList(productId);
@@ -66,9 +66,9 @@ public class ThingsModelController extends BaseController
     /**
      * 获取物模型详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/{modelId}")
-    @ApiOperation("获取产品物模型详情")
+    @Operation(summary = "获取产品物模型详情")
     public AjaxResult getInfo(@PathVariable("modelId") Long modelId)
     {
         return AjaxResult.success(thingsModelService.selectThingsModelByModelId(modelId));
@@ -77,10 +77,10 @@ public class ThingsModelController extends BaseController
     /**
      * 新增物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:add')")
+    @SaCheckPermission("iot:device:add")
     @Log(title = "物模型", businessType = BusinessType.INSERT)
     @PostMapping
-    @ApiOperation("添加产品物模型")
+    @Operation(summary = "添加产品物模型")
     public AjaxResult add(@RequestBody ThingsModel thingsModel)
     {
         int result=thingsModelService.insertThingsModel(thingsModel);
@@ -95,7 +95,7 @@ public class ThingsModelController extends BaseController
 
     @Log(title = "导入物模型",businessType = BusinessType.INSERT)
     @PostMapping("/import")
-    @ApiOperation("导入通用物模型")
+    @Operation(summary = "导入通用物模型")
     public AjaxResult ImportByTemplateIds(@RequestBody ImportThingsModelInput input){
         int repeatCount=thingsModelService.importByTemplateIds(input);
         if(repeatCount==0){
@@ -108,10 +108,10 @@ public class ThingsModelController extends BaseController
     /**
      * 修改物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "物模型", businessType = BusinessType.UPDATE)
     @PutMapping
-    @ApiOperation("修改产品物模型")
+    @Operation(summary = "修改产品物模型")
     public AjaxResult edit(@RequestBody ThingsModel thingsModel)
     {
         int result=thingsModelService.updateThingsModel(thingsModel);
@@ -127,10 +127,10 @@ public class ThingsModelController extends BaseController
     /**
      * 删除物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:remove')")
+    @SaCheckPermission("iot:device:remove")
     @Log(title = "物模型", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{modelIds}")
-    @ApiOperation("批量删除产品物模型")
+    @Operation(summary = "批量删除产品物模型")
     public AjaxResult remove(@PathVariable Long[] modelIds)
     {
         return toAjax(thingsModelService.deleteThingsModelByModelIds(modelIds));
@@ -139,15 +139,15 @@ public class ThingsModelController extends BaseController
     /**
      * 获取缓存的JSON物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/cache/{productId}")
-    @ApiOperation("获取缓存的JSON物模型")
+    @Operation(summary = "获取缓存的JSON物模型")
     public AjaxResult getCacheThingsModelByProductId(@PathVariable("productId") Long productId)
     {
         return AjaxResult.success(MessageUtils.message("operate.success"),thingsModelService.getCacheThingsModelByProductId(productId));
     }
 
-    @ApiOperation(value = "物模型导入模板")
+    @Operation(summary = "物模型导入模板")
     @PostMapping("/temp")
     public void temp(HttpServletResponse response){
         ExcelUtil<ThingsModel> excelUtil = new ExcelUtil<>(ThingsModel.class);
@@ -158,8 +158,8 @@ public class ThingsModelController extends BaseController
     /**
      * 导入采集点
      */
-    @PreAuthorize("@ss.hasPermi('iot:point:import')")
-    @ApiOperation(value = "采集点导入")
+    @SaCheckPermission("iot:point:import")
+    @Operation(summary = "采集点导入")
     @PostMapping(value = "/importData")
     public AjaxResult importData(MultipartFile file, Integer tempSlaveId) throws Exception{
         ExcelUtil<ThingsModel> excelUtil = new ExcelUtil<>(ThingsModel.class);
@@ -168,10 +168,10 @@ public class ThingsModelController extends BaseController
         return AjaxResult.success(result);
     }
 
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "物模型", businessType = BusinessType.UPDATE)
     @PostMapping("/synchron")
-    @ApiOperation("同步采集点模板至产品物模型")
+    @Operation(summary = "同步采集点模板至产品物模型")
     public AjaxResult synchron(@RequestBody SyncModel model)
     {
         thingsModelService.synchronizeVarTempToProduct(model.getProductIds(), model.getTemplateId());

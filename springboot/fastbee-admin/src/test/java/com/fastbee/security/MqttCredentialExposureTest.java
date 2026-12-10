@@ -23,8 +23,6 @@ import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.session.Configuration;
 import org.junit.After;
 import org.junit.Test;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -39,7 +37,7 @@ public class MqttCredentialExposureTest {
 
     @After
     public void clearLogin() {
-        SecurityContextHolder.clearContext();
+        TestSaToken.clear();
     }
 
     @Test
@@ -170,8 +168,7 @@ public class MqttCredentialExposureTest {
         user.setUserId(userId);
         user.setRoles(Collections.singletonList(role));
         LoginUser login = new LoginUser(userId, 1L, user, Collections.emptySet());
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(login, null, Collections.emptyList()));
+        TestSaToken.bind(login);
         return user;
     }
 

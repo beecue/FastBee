@@ -9,13 +9,13 @@ import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.system.domain.AppLanguage;
 import com.fastbee.system.domain.vo.AppLanguageVO;
 import com.fastbee.system.service.IAppLanguageService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 
 /**
@@ -23,7 +23,7 @@ import javax.servlet.http.HttpServletResponse;
  */
 @RestController
 @RequestMapping("/app/language")
-@Api(tags = "APP语言")
+@Tag(name = "APP语言")
 public class AppLanguageController extends BaseController
 {
     @Resource
@@ -32,9 +32,9 @@ public class AppLanguageController extends BaseController
     /**
      * 查询app语言列表
      */
-    //@PreAuthorize("@ss.hasPermi('app:language:list')")
+    //@SaCheckPermission("app:language:list")
     @GetMapping("/list")
-    @ApiOperation("查询app语言列表")
+    @Operation(summary = "查询app语言列表")
     public TableDataInfo list(AppLanguage appLanguage)
     {
         Page<AppLanguageVO> voPage = appLanguageService.pageAppLanguageVO(appLanguage);
@@ -44,7 +44,7 @@ public class AppLanguageController extends BaseController
     /**
      * 导出app语言列表
      */
-    @PreAuthorize("@ss.hasPermi('app:language:export')")
+    @SaCheckPermission("app:language:export")
     @PostMapping("/export")
     public void export(HttpServletResponse response, AppLanguage appLanguage)
     {
@@ -56,9 +56,9 @@ public class AppLanguageController extends BaseController
     /**
      * 获取app语言详细信息
      */
-    //@PreAuthorize("@ss.hasPermi('app:language:query')")
+    //@SaCheckPermission("app:language:query")
     @GetMapping(value = "/{id}")
-    @ApiOperation("获取app语言详细信息")
+    @Operation(summary = "获取app语言详细信息")
     public CommonResult getInfo(@PathVariable("id") Long id)
     {
         return CommonResult.success(appLanguageService.selectAppLanguageById(id));
@@ -67,7 +67,7 @@ public class AppLanguageController extends BaseController
     /**
      * 新增app语言
      */
-    @PreAuthorize("@ss.hasPermi('app:language:add')")
+    @SaCheckPermission("app:language:add")
     @PostMapping
     public CommonResult add(@RequestBody AppLanguage appLanguage)
     {
@@ -78,7 +78,7 @@ public class AppLanguageController extends BaseController
     /**
      * 修改app语言
      */
-    @PreAuthorize("@ss.hasPermi('app:language:edit')")
+    @SaCheckPermission("app:language:edit")
     @PutMapping
     public CommonResult edit(@RequestBody AppLanguage appLanguage)
     {
@@ -88,7 +88,7 @@ public class AppLanguageController extends BaseController
     /**
      * 删除app语言
      */
-    @PreAuthorize("@ss.hasPermi('app:language:remove')")
+    @SaCheckPermission("app:language:remove")
 	@DeleteMapping("/{ids}")
     public CommonResult remove(@PathVariable Long[] ids)
     {

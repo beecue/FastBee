@@ -9,20 +9,20 @@ import com.fastbee.common.utils.file.FileUploadUtils;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.sip.domain.SipDevice;
 import com.fastbee.sip.service.ISipDeviceService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.apache.commons.compress.utils.IOUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 监控设备Controller
@@ -30,7 +30,7 @@ import java.util.List;
  * @author zhuangpeng.li
  * @date 2022-10-07
  */
-@Api(tags = "监控设备")
+@Tag(name = "监控设备")
 @RestController
 @RequestMapping("/sip/device")
 public class SipDeviceController extends BaseController
@@ -41,8 +41,8 @@ public class SipDeviceController extends BaseController
     /**
      * 查询监控设备列表
      */
-    @ApiOperation("查询监控设备列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "查询监控设备列表")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/list")
     public TableDataInfo list(SipDevice sipDevice)
     {
@@ -51,8 +51,8 @@ public class SipDeviceController extends BaseController
         return getDataTable(list);
     }
 
-    @ApiOperation("查询监控设备树结构")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "查询监控设备树结构")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/listchannel/{deviceId}")
     public AjaxResult listchannel(@PathVariable("deviceId") String deviceId)
     {
@@ -62,8 +62,8 @@ public class SipDeviceController extends BaseController
     /**
      * 导出监控设备列表
      */
-    @ApiOperation("导出监控设备列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "导出监控设备列表")
+    @SaCheckPermission("iot:video:list")
     @Log(title = "监控设备", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, SipDevice sipDevice)
@@ -76,8 +76,8 @@ public class SipDeviceController extends BaseController
     /**
      * 获取监控设备详细信息
      */
-    @ApiOperation("获取监控设备详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:query')")
+    @Operation(summary = "获取监控设备详细信息")
+    @SaCheckPermission("iot:video:query")
     @GetMapping(value = "/{deviceId}")
     public AjaxResult getInfo(@PathVariable("deviceId") String deviceId)
     {
@@ -87,8 +87,8 @@ public class SipDeviceController extends BaseController
     /**
      * 新增监控设备
      */
-    @ApiOperation("新增监控设备")
-    @PreAuthorize("@ss.hasPermi('iot:video:add')")
+    @Operation(summary = "新增监控设备")
+    @SaCheckPermission("iot:video:add")
     @Log(title = "监控设备", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody SipDevice sipDevice)
@@ -99,8 +99,8 @@ public class SipDeviceController extends BaseController
     /**
      * 修改监控设备
      */
-    @ApiOperation("修改监控设备")
-    @PreAuthorize("@ss.hasPermi('iot:video:edit')")
+    @Operation(summary = "修改监控设备")
+    @SaCheckPermission("iot:video:edit")
     @Log(title = "监控设备", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody SipDevice sipDevice)
@@ -111,8 +111,8 @@ public class SipDeviceController extends BaseController
     /**
      * 删除监控设备
      */
-    @ApiOperation("根据设备id批量删除监控设备")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "根据设备id批量删除监控设备")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "监控设备", businessType = BusinessType.DELETE)
     @DeleteMapping("/{deviceIds}")
     public AjaxResult remove(@PathVariable Long[] deviceIds)
@@ -120,8 +120,8 @@ public class SipDeviceController extends BaseController
         return toAjax(sipDeviceService.deleteSipDeviceByDeviceIds(deviceIds));
     }
 
-    @ApiOperation("根据sipId删除")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "根据sipId删除")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "监控设备", businessType = BusinessType.DELETE)
     @DeleteMapping("/sipid/{sipId}")
     public AjaxResult remove(@PathVariable String sipId)
@@ -129,8 +129,8 @@ public class SipDeviceController extends BaseController
         return toAjax(sipDeviceService.deleteSipDeviceBySipId(sipId));
     }
 
-    @ApiOperation("根据设备id捕捉")
-    @PreAuthorize("@ss.hasPermi('iot:video:query')")
+    @Operation(summary = "根据设备id捕捉")
+    @SaCheckPermission("iot:video:query")
     @GetMapping("/snap/{deviceId}/{channelId}")
     public void getSnap(HttpServletResponse resp, @PathVariable String deviceId, @PathVariable String channelId) {
         try {

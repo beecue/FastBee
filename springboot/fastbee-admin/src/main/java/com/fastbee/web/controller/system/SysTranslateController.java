@@ -7,26 +7,26 @@ import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.system.domain.SysTranslate;
 import com.fastbee.system.service.ISysTranslateService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 翻译表管理
  *
  * @author ruoyi
  */
-@Api(tags = "翻译表管理")
+@Tag(name = "翻译表管理")
 @RestController
 @RequestMapping("/system/translate")
 public class SysTranslateController extends BaseController
@@ -37,8 +37,8 @@ public class SysTranslateController extends BaseController
     /**
      * 导入翻译列表
      */
-    @ApiOperation("导入翻译列表")
-    @PreAuthorize("@ss.hasPermi('system:translate:import')")
+    @Operation(summary = "导入翻译列表")
+    @SaCheckPermission("system:translate:import")
     @PostMapping("/import")
     public AjaxResult importSysTranslate(MultipartFile file, String type, Long productId) throws Exception {
         if (null == file) {
@@ -59,8 +59,8 @@ public class SysTranslateController extends BaseController
     /**
      * 导出翻译列表
      */
-    @ApiOperation("导出翻译列表")
-    @PreAuthorize("@ss.hasPermi('system:translate:export')")
+    @Operation(summary = "导出翻译列表")
+    @SaCheckPermission("system:translate:export")
     @PostMapping("/export")
     public void export(HttpServletResponse response, SysTranslate sysTranslate, String type, @RequestParam(name = "isSource", required = false, defaultValue = "0") Boolean isSource)
     {

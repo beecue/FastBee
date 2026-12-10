@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 产品授权码对象 iot_product_authorize
@@ -13,52 +12,52 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kami
  * @date 2022-04-11
  */
-@ApiModel(value = "ProductAuthorize", description = "产品授权码对象 iot_product_authorize")
+@Schema(name = "ProductAuthorize", description = "产品授权码对象 iot_product_authorize")
 public class ProductAuthorize extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 授权码ID */
-    @ApiModelProperty("授权码ID")
+    @Schema(description = "授权码ID")
     private Long authorizeId;
 
     /** 授权码 */
-    @ApiModelProperty("授权码")
+    @Schema(description = "授权码")
     @Excel(name = "授权码")
     private String authorizeCode;
 
     /** 产品ID */
-    @ApiModelProperty("产品ID")
+    @Schema(description = "产品ID")
     @Excel(name = "产品ID")
     private Long productId;
 
     /** 设备ID */
-    @ApiModelProperty("设备ID")
+    @Schema(description = "设备ID")
     @Excel(name = "设备ID")
     private Long deviceId;
 
     /** 设备编号 */
-    @ApiModelProperty("设备编号")
+    @Schema(description = "设备编号")
     @Excel(name = "设备编号")
     private String serialNumber;
 
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     @Excel(name = "用户ID")
     private Long userId;
 
     /** 用户名称 */
-    @ApiModelProperty("用户名称")
+    @Schema(description = "用户名称")
     @Excel(name = "用户名称")
     private String userName;
 
     /** 状态（1-未发布，2-已发布，不能修改） */
-    @ApiModelProperty(value = "状态", notes = "（1-未发布，2-已发布，不能修改）")
+    @Schema(description = "状态" + "；" + "（1-未发布，2-已发布，不能修改）")
     @Excel(name = "状态", readConverterExp = "1=未使用,2=已使用")
     private Integer status;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志")
+    @Schema(description = "删除标志")
     private String delFlag;
 
     public ProductAuthorize() {

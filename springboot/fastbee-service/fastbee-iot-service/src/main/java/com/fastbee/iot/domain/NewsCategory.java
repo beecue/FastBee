@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 新闻分类对象 news_category
@@ -13,28 +12,28 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kerwincui
  * @date 2022-04-09
  */
-@ApiModel(value = "NewsCategory", description = "新闻分类对象 news_category")
+@Schema(name = "NewsCategory", description = "新闻分类对象 news_category")
 public class NewsCategory extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 分类ID */
-    @ApiModelProperty("分类ID")
+    @Schema(description = "分类ID")
     @Excel(name = "分类ID")
     private Long categoryId;
 
     /** 分类名字 */
-    @ApiModelProperty("分类名字")
+    @Schema(description = "分类名字")
     @Excel(name = "分类名字")
     private String categoryName;
 
     /** 显示顺序 */
-    @ApiModelProperty("显示顺序")
+    @Schema(description = "显示顺序")
     @Excel(name = "显示顺序")
     private Integer orderNum;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志")
+    @Schema(description = "删除标志")
     private String delFlag;
 
     public void setCategoryId(Long categoryId) 

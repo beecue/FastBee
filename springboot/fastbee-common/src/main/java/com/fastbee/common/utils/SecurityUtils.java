@@ -5,14 +5,14 @@ import com.fastbee.common.constant.HttpStatus;
 import com.fastbee.common.core.domain.entity.SysRole;
 import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.exception.ServiceException;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.util.PatternMatchUtils;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
+import cn.dev33.satoken.session.SaSession;
+import cn.dev33.satoken.stp.StpUtil;
 
 /**
  * 安全服务工具类
@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
  */
 public class SecurityUtils
 {
+    public static final String LOGIN_USER_ATTRIBUTE = SecurityUtils.class.getName() + ".loginUser";
 
     /**
      * 用户ID
@@ -74,21 +75,21 @@ public class SecurityUtils
     {
         try
         {
-            return (LoginUser) getAuthentication().getPrincipal();
+            jakarta.servlet.http.HttpServletRequest request = org.springframework.web.context.request.RequestContextHolder.getRequestAttributes() instanceof org.springframework.web.context.request.ServletRequestAttributes servlet ? servlet.getRequest() : null;
+            Object current = request == null ? null : request.getAttribute(LOGIN_USER_ATTRIBUTE);
+            if (current instanceof LoginUser) return (LoginUser) current;
+            StpUtil.checkLogin();
+            SaSession session = StpUtil.getStpLogic().getTokenSession(false);
+            LoginUser user = session == null ? null : (LoginUser) session.get(Constants.LOGIN_USER_KEY);
+            if (user == null) throw new ServiceException(MessageUtils.message("user.not.login"), HttpStatus.UNAUTHORIZED);
+            return user;
         }
         catch (Exception e)
         {
-            throw new ServiceException("获取用户信息异常", HttpStatus.UNAUTHORIZED);
+            throw new ServiceException(MessageUtils.message("user.not.login"), HttpStatus.UNAUTHORIZED);
         }
     }
 
-    /**
-     * 获取Authentication
-     */
-    public static Authentication getAuthentication()
-    {
-        return SecurityContextHolder.getContext().getAuthentication();
-    }
 
     /**
      * 生成BCryptPasswordEncoder密码
@@ -185,13 +186,13 @@ public class SecurityUtils
         {
             String language = getLoginUser().getLanguage();
             if (StringUtils.isEmpty(language)){
-                return "en-US";
+                return "zh-CN";
             }
             return language;
         }
         catch (Exception e)
         {
-            return "en-US";
+            return "zh-CN";
         }
     }
 

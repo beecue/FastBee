@@ -8,12 +8,12 @@ import com.fastbee.iot.model.DataCenterParam;
 import com.fastbee.iot.model.DeviceHistoryParam;
 import com.fastbee.iot.model.ThingsModelLogCountVO;
 import com.fastbee.iot.service.DataCenterService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 
 
@@ -24,7 +24,7 @@ import java.util.List;
  * @description: 数据中心控制器
  * @date 2024-06-13 14:09
  */
-@Api(tags = "数据中心管理")
+@Tag(name = "数据中心管理")
 @RestController
 @RequestMapping("/data/center")
 public class DataCenterController {
@@ -37,8 +37,8 @@ public class DataCenterController {
      * @param deviceHistoryParam 传参
      * @return com.fastbee.common.core.domain.AjaxResult
      */
-    @ApiOperation("查询设备的历史数据")
-    @PreAuthorize("@ss.hasPermi('dataCenter:history:list')")
+    @Operation(summary = "查询设备的历史数据")
+    @SaCheckPermission("dataCenter:history:list")
     @PostMapping("/deviceHistory")
     public AjaxResult deviceHistory(@RequestBody DeviceHistoryParam deviceHistoryParam)
     {
@@ -54,8 +54,8 @@ public class DataCenterController {
      * @param dataCenterParam 传参
      * @return com.fastbee.common.core.domain.AjaxResult
      */
-    @ApiOperation("统计设备物模型指令下发数量")
-    @PreAuthorize("@ss.hasPermi('dataCenter:analysis:list')")
+    @Operation(summary = "统计设备物模型指令下发数量")
+    @SaCheckPermission("dataCenter:analysis:list")
     @GetMapping("/countThingsModelInvoke")
     public AjaxResult countThingsModelInvoke(DataCenterParam dataCenterParam)
     {

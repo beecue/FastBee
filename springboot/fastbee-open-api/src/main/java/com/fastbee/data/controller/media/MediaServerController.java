@@ -8,15 +8,15 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.sip.domain.MediaServer;
 import com.fastbee.sip.service.IMediaServerService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 流媒体服务器配置Controller
@@ -24,7 +24,7 @@ import java.util.List;
  * @author zhuangpeng.li
  * @date 2022-11-30
  */
-@Api(tags = "流媒体服务器配置")
+@Tag(name = "流媒体服务器配置")
 @RestController
 @RequestMapping("/sip/mediaserver")
 public class MediaServerController extends BaseController
@@ -35,8 +35,8 @@ public class MediaServerController extends BaseController
     /**
      * 查询流媒体服务器配置列表
      */
-    @ApiOperation("查询流媒体服务器配置列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "查询流媒体服务器配置列表")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/list")
     public TableDataInfo list(MediaServer mediaServer)
     {
@@ -48,8 +48,8 @@ public class MediaServerController extends BaseController
     /**
      * 导出流媒体服务器配置列表
      */
-    @ApiOperation("导出流媒体服务器配置列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "导出流媒体服务器配置列表")
+    @SaCheckPermission("iot:video:list")
     @Log(title = "流媒体服务器配置", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, MediaServer mediaServer)
@@ -62,8 +62,8 @@ public class MediaServerController extends BaseController
     /**
      * 获取流媒体服务器配置详细信息,只获取第一条
      */
-    @ApiOperation(value = "获取流媒体服务器配置详细信息", notes = "只获取第一条")
-    @PreAuthorize("@ss.hasPermi('iot:video:query')")
+    @Operation(summary = "获取流媒体服务器配置详细信息", description = "只获取第一条")
+    @SaCheckPermission("iot:video:query")
     @GetMapping()
     public AjaxResult getInfo()
     {
@@ -90,8 +90,8 @@ public class MediaServerController extends BaseController
     /**
      * 新增流媒体服务器配置
      */
-    @ApiOperation("新增流媒体服务器配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:add')")
+    @Operation(summary = "新增流媒体服务器配置")
+    @SaCheckPermission("iot:video:add")
     @Log(title = "流媒体服务器配置", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody MediaServer mediaServer)
@@ -102,8 +102,8 @@ public class MediaServerController extends BaseController
     /**
      * 修改流媒体服务器配置
      */
-    @ApiOperation("修改流媒体服务器配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:edit')")
+    @Operation(summary = "修改流媒体服务器配置")
+    @SaCheckPermission("iot:video:edit")
     @Log(title = "流媒体服务器配置", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody MediaServer mediaServer)
@@ -114,8 +114,8 @@ public class MediaServerController extends BaseController
     /**
      * 删除流媒体服务器配置
      */
-    @ApiOperation("删除流媒体服务器配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "删除流媒体服务器配置")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "流媒体服务器配置", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)
@@ -123,8 +123,8 @@ public class MediaServerController extends BaseController
         return toAjax(mediaServerService.deleteMediaServerByIds(ids));
     }
 
-    @ApiOperation("获取流媒体服务器视频流信息列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "获取流媒体服务器视频流信息列表")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/mediaList/{schema}/{stream}")
     public AjaxResult getMediaList(@PathVariable String schema,
                                    @PathVariable String stream)
@@ -132,16 +132,16 @@ public class MediaServerController extends BaseController
         return AjaxResult.success("success!", mediaServerService.getMediaList(schema,stream));
     }
 
-    @ApiOperation("获取rtp推流端口列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "获取rtp推流端口列表")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/listRtpServer")
     public AjaxResult listRtpServer()
     {
         return AjaxResult.success("success!", mediaServerService.listRtpServer());
     }
 
-    @ApiOperation("检验流媒体服务")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "检验流媒体服务")
+    @SaCheckPermission("iot:video:list")
     @GetMapping(value = "/check")
     public AjaxResult checkMediaServer(@RequestParam String ip, @RequestParam Long port, @RequestParam String secret) {
         return AjaxResult.success("success!", mediaServerService.checkMediaServer(ip, port, secret));

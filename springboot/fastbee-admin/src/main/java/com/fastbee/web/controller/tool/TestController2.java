@@ -4,18 +4,18 @@ import com.fastbee.common.annotation.Anonymous;
 import com.fastbee.iot.mapper.DeviceMapper;
 import com.fastbee.iot.model.DeviceRelateAlertLogVO;
 import com.fastbee.iot.service.IDeviceService;
-import io.swagger.annotations.Api;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 测试类
@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
  * @date 2023-09-13 11:42
  */
 @Anonymous
-@Api("测试方法")
+@Tag(name = "测试方法")
 @RestController
 @RequestMapping("/test2")
 public class TestController2 {

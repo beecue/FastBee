@@ -12,22 +12,22 @@ import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.iot.domain.DeviceJob;
 import com.fastbee.iot.service.IDeviceJobService;
 import com.fastbee.quartz.util.CronUtils;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 调度任务信息操作处理
  * 
  * @author kerwincui
  */
-@Api(tags = "调度任务信息操作处理模块")
+@Tag(name = "调度任务信息操作处理模块")
 @RestController
 @RequestMapping("/iot/job")
 public class DeviceJobController extends BaseController
@@ -38,8 +38,8 @@ public class DeviceJobController extends BaseController
     /**
      * 查询定时任务列表
      */
-    @ApiOperation("查询定时任务列表")
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @Operation(summary = "查询定时任务列表")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/list")
     public TableDataInfo list(DeviceJob deviceJob)
     {
@@ -51,8 +51,8 @@ public class DeviceJobController extends BaseController
     /**
      * 导出定时任务列表
      */
-    @ApiOperation("导出定时任务列表")
-    @PreAuthorize("@ss.hasPermi('iot:device:export')")
+    @Operation(summary = "导出定时任务列表")
+    @SaCheckPermission("iot:device:export")
     @Log(title = "定时任务", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, DeviceJob deviceJob)
@@ -65,8 +65,8 @@ public class DeviceJobController extends BaseController
     /**
      * 获取定时任务详细信息
      */
-    @ApiOperation("获取定时任务详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @Operation(summary = "获取定时任务详细信息")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/{jobId}")
     public AjaxResult getInfo(@PathVariable("jobId") Long jobId)
     {
@@ -76,8 +76,8 @@ public class DeviceJobController extends BaseController
     /**
      * 新增定时任务
      */
-    @ApiOperation("新增定时任务")
-    @PreAuthorize("@ss.hasPermi('iot:device:add')")
+    @Operation(summary = "新增定时任务")
+    @SaCheckPermission("iot:device:add")
     @Log(title = "定时任务", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody DeviceJob job) throws SchedulerException, TaskException
@@ -93,8 +93,8 @@ public class DeviceJobController extends BaseController
     /**
      * 修改定时任务
      */
-    @ApiOperation("修改定时任务")
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @Operation(summary = "修改定时任务")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "定时任务", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody DeviceJob job) throws SchedulerException, TaskException
@@ -110,8 +110,8 @@ public class DeviceJobController extends BaseController
     /**
      * 定时任务状态修改
      */
-    @ApiOperation("定时任务状态修改")
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @Operation(summary = "定时任务状态修改")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "定时任务", businessType = BusinessType.UPDATE)
     @PutMapping("/changeStatus")
     public AjaxResult changeStatus(@RequestBody DeviceJob job) throws SchedulerException
@@ -124,8 +124,8 @@ public class DeviceJobController extends BaseController
     /**
      * 定时任务立即执行一次
      */
-    @ApiOperation("定时任务立即执行一次")
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @Operation(summary = "定时任务立即执行一次")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "定时任务", businessType = BusinessType.UPDATE)
     @PutMapping("/run")
     public AjaxResult run(@RequestBody DeviceJob job) throws SchedulerException
@@ -137,8 +137,8 @@ public class DeviceJobController extends BaseController
     /**
      * 删除定时任务
      */
-    @ApiOperation("删除定时任务")
-    @PreAuthorize("@ss.hasPermi('iot:device:remove')")
+    @Operation(summary = "删除定时任务")
+    @SaCheckPermission("iot:device:remove")
     @Log(title = "定时任务", businessType = BusinessType.DELETE)
     @DeleteMapping("/{jobIds}")
     public AjaxResult remove(@PathVariable Long[] jobIds) throws SchedulerException, TaskException

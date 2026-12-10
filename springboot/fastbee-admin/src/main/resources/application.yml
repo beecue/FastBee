@@ -126,3 +126,25 @@ script:
   sandbox:
     enabled: true
     allow-network: true # 保留既有 HTTP 集成；设为 false 禁止脚本主动 HTTP 调用
+
+# 平台登录会话：继续使用Authorization: Bearer，禁用Body/Cookie隐式取令牌。
+sa-token:
+  token-name: ${token.header:Authorization}
+  token-prefix: Bearer
+  timeout: 86400
+  active-timeout: -1
+  is-concurrent: true
+  is-share: false
+  is-read-header: true
+  is-read-body: false
+  is-read-cookie: false
+  is-write-header: false
+  token-style: uuid
+  is-log: false
+
+springdoc:
+  api-docs:
+    enabled: ${swagger.enabled:true}
+  swagger-ui:
+    enabled: ${swagger.enabled:true}
+    path: /swagger-ui.html

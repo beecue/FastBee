@@ -7,107 +7,106 @@ import com.fastbee.common.constant.ScheduleConstants;
 import com.fastbee.common.core.domain.BaseEntity;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.quartz.util.CronUtils;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.Date;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 设备定时任务
  * 
  * @author kerwincui
  */
-@ApiModel(value = "DeviceJob", description = "设备定时任务 iot_device_job")
+@Schema(name = "DeviceJob", description = "设备定时任务 iot_device_job")
 public class DeviceJob extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 任务ID */
-    @ApiModelProperty("任务ID")
+    @Schema(description = "任务ID")
     @Excel(name = "任务序号", cellType = ColumnType.NUMERIC)
     private Long jobId;
 
     /** 任务名称 */
-    @ApiModelProperty("任务名称")
+    @Schema(description = "任务名称")
     @Excel(name = "任务名称")
     private String jobName;
 
     /** 设备编号 */
-    @ApiModelProperty("设备编号")
+    @Schema(description = "设备编号")
     @Excel(name = "设备编号")
     private String serialNumber;
 
     /** 设备id */
-    @ApiModelProperty("设备id")
+    @Schema(description = "设备id")
     private Long deviceId;
 
     /** 设备名称 */
-    @ApiModelProperty("设备名称")
+    @Schema(description = "设备名称")
     private String deviceName;
 
     /** 执行动作 */
-    @ApiModelProperty("执行动作")
+    @Schema(description = "执行动作")
     private String actions;
 
     /** 告警触发器 */
-    @ApiModelProperty("告警触发器")
+    @Schema(description = "告警触发器")
     private String alertTrigger;
 
     /** 任务组名 */
-    @ApiModelProperty("任务组名")
+    @Schema(description = "任务组名")
     @Excel(name = "任务组名")
     private String jobGroup;
 
     /** cron执行表达式 */
-    @ApiModelProperty("cron执行表达式")
+    @Schema(description = "cron执行表达式")
     @Excel(name = "执行表达式 ")
     private String cronExpression;
 
     /** cron计划策略 */
-    @ApiModelProperty(value = "cron执行表达式", notes = "0=默认,1=立即触发执行,2=触发一次执行,3=不触发立即执行")
+    @Schema(description = "cron执行表达式" + "；" + "0=默认,1=立即触发执行,2=触发一次执行,3=不触发立即执行")
     @Excel(name = "计划策略 ", readConverterExp = "0=默认,1=立即触发执行,2=触发一次执行,3=不触发立即执行")
     private String misfirePolicy = ScheduleConstants.MISFIRE_DEFAULT;
 
     /** 是否并发执行（0允许 1禁止） */
-    @ApiModelProperty(value = "是否并发执行", notes = "0=允许,1=禁止")
+    @Schema(description = "是否并发执行" + "；" + "0=允许,1=禁止")
     @Excel(name = "并发执行", readConverterExp = "0=允许,1=禁止")
     private String concurrent;
 
     /** 任务状态（0正常 1暂停） */
-    @ApiModelProperty("任务状态（0正常 1暂停）")
+    @Schema(description = "任务状态（0正常 1暂停）")
     @Excel(name = "任务状态", readConverterExp = "0=正常,1=暂停")
     private String status;
 
     /** 是否详细corn表达式 */
-    @ApiModelProperty("是否详细corn表达式")
+    @Schema(description = "是否详细corn表达式")
     private Integer isAdvance;
 
     /** 定时类型（1=设备定时，2=设备告警，3=场景联动） */
-    @ApiModelProperty(value = "定时类型", notes = "（1=设备定时，2=设备告警，3=场景联动）")
+    @Schema(description = "定时类型" + "；" + "（1=设备定时，2=设备告警，3=场景联动）")
     @Excel(name = "定时类型", readConverterExp = "1==设备定时，2=设备告警，3=场景联动")
     private Integer jobType;
 
     /** 产品ID */
-    @ApiModelProperty("产品ID")
+    @Schema(description = "产品ID")
     @Excel(name = "产品ID")
     private Long productId;
 
     /** 产品名称 */
-    @ApiModelProperty("产品名称")
+    @Schema(description = "产品名称")
     @Excel(name = "产品名称")
     private String productName;
 
     /** 场景联动ID */
-    @ApiModelProperty("场景联动ID")
+    @Schema(description = "场景联动ID")
     @Excel(name = "场景联动ID")
     private Long sceneId;
 
     /** 告警ID */
-    @ApiModelProperty("告警ID")
+    @Schema(description = "告警ID")
     @Excel(name = "告警ID")
     private Long alertId;
 

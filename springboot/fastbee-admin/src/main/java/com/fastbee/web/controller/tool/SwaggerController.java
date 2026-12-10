@@ -1,10 +1,10 @@
 package com.fastbee.web.controller.tool;
 
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import com.fastbee.common.core.controller.BaseController;
+import cn.dev33.satoken.annotation.SaCheckPermission;
 
 /**
  * swagger 接口
@@ -15,7 +15,7 @@ import com.fastbee.common.core.controller.BaseController;
 @RequestMapping("/tool/swagger")
 public class SwaggerController extends BaseController
 {
-    @PreAuthorize("@ss.hasPermi('tool:swagger:view')")
+    @SaCheckPermission("tool:swagger:view")
     @GetMapping()
     public String index()
     {

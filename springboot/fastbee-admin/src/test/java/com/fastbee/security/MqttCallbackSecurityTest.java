@@ -13,8 +13,6 @@ import com.fastbee.iot.service.IToolService;
 import com.fastbee.iot.service.impl.ToolServiceImpl;
 import com.fastbee.mqtt.auth.AuthService;
 import com.fastbee.mqttclient.MqttClientConfig;
-import io.jsonwebtoken.Jwts;
-import io.jsonwebtoken.SignatureAlgorithm;
 import org.junit.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
@@ -28,8 +26,11 @@ import java.util.Map;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
+import com.fastbee.framework.web.service.TokenService;
+import org.junit.After;
 
 public class MqttCallbackSecurityTest {
+    @After public void clearSession() { TestSaToken.clear(); }
     private static final String USERNAME = "test-server";
     private static final String SERVER_PASSWORD = "test-only-server-password-0123456789";
     private static final String CALLBACK_TOKEN = "test-only-callback-token-0123456789";
@@ -142,23 +143,18 @@ public class MqttCallbackSecurityTest {
 
     @Test
     public void trustedCallbackPreservesWebAndPhoneSessionChecks() throws Exception {
-        RedisCache redis = mock(RedisCache.class);
         ToolController controller = controller(config(SERVER_PASSWORD, CALLBACK_TOKEN), new ToolServiceImpl());
-        String signingKey = "local-mqtt-callback-regression-signing-key";
-        inject(controller, "secret", signingKey);
-        inject(controller, "redisCache", redis);
-        String session = "mqtt-callback-test-session";
-        String jwt = Jwts.builder().claim(Constants.LOGIN_USER_KEY, session)
-                .signWith(SignatureAlgorithm.HS512, signingKey).compact();
-        SysUser user = new SysUser();
-        user.setStatus("0");
-        user.setDelFlag("0");
+        TokenService tokens = mock(TokenService.class);
+        inject(controller, "tokenService", tokens);
+        SysUser user = new SysUser(42L); user.setStatus("0"); user.setDelFlag("0");
+        user.setPassword(com.fastbee.common.utils.SecurityUtils.encryptPassword("ChangedPassword!"));
         LoginUser login = new LoginUser(42L, 1L, user, Collections.emptySet());
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY + session)).thenReturn(login);
+        String jwt = TestSaToken.bind(login);
+        when(tokens.getLoginUserByToken(jwt)).thenAnswer(call -> TestSaToken.find(jwt));
 
         assertEquals("ok", controller.mqttAuth(CALLBACK_TOKEN, "web-test", "web-user", jwt, null).getBody());
         assertV5Result(controller.mqttAuthv5(CALLBACK_TOKEN, request("phone-test", "web-user", jwt)), "allow");
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY + session)).thenReturn(null);
+        cn.dev33.satoken.stp.StpUtil.logoutByTokenValue(jwt);
         assertLegacyDenied(controller.mqttAuth(CALLBACK_TOKEN, "web-test", "web-user", jwt, null));
         assertV5Result(controller.mqttAuthv5(CALLBACK_TOKEN, request("phone-test", "web-user", jwt)), "deny");
     }

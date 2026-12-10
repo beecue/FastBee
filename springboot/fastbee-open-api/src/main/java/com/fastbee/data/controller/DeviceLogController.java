@@ -10,15 +10,15 @@ import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.model.HistoryModel;
 import com.fastbee.iot.model.MonitorModel;
 import com.fastbee.iot.service.IDeviceLogService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Map;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 设备日志Controller
@@ -26,7 +26,7 @@ import java.util.Map;
  * @author kerwincui
  * @date 2022-01-13
  */
-@Api(tags = "设备日志模块")
+@Tag(name = "设备日志模块")
 @RestController
 @RequestMapping("/iot/deviceLog")
 public class DeviceLogController extends BaseController
@@ -37,8 +37,8 @@ public class DeviceLogController extends BaseController
     /**
      * 查询设备的监测数据
      */
-    @ApiOperation("查询设备的监测数据")
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @Operation(summary = "查询设备的监测数据")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/monitor")
     public TableDataInfo monitorList(DeviceLog deviceLog)
     {
@@ -49,8 +49,8 @@ public class DeviceLogController extends BaseController
     /**
      * 查询设备日志列表
      */
-    @ApiOperation("查询设备日志列表")
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @Operation(summary = "查询设备日志列表")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/list")
     public TableDataInfo list(DeviceLog deviceLog)
     {
@@ -62,8 +62,8 @@ public class DeviceLogController extends BaseController
     /**
      * 新增设备日志
      */
-    @ApiOperation("新增设备日志")
-    @PreAuthorize("@ss.hasPermi('iot:device:add')")
+    @Operation(summary = "新增设备日志")
+    @SaCheckPermission("iot:device:add")
     @Log(title = "设备日志", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody DeviceLog deviceLog)

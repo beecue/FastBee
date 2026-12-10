@@ -40,10 +40,6 @@ import com.fastbee.mqttclient.PubMqttClient;
 import com.github.pagehelper.PageHelper;
 import com.google.common.net.HostAndPort;
 import com.google.common.net.InetAddresses;
-import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jwts;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.apache.commons.io.IOUtils;
 import org.apache.velocity.Template;
 import org.apache.velocity.VelocityContext;
@@ -55,13 +51,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -75,6 +70,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 import static com.fastbee.common.utils.file.FileUploadUtils.getExtension;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.fastbee.framework.web.service.TokenService;
 
 /**
  * 产品分类Controller
@@ -82,7 +81,7 @@ import static com.fastbee.common.utils.file.FileUploadUtils.getExtension;
  * @author kerwincui
  * @date 2021-12-16
  */
-@Api(tags = "工具相关")
+@Tag(name = "工具相关")
 @RestController
 @RequestMapping("/iot/tool")
 public class ToolController extends BaseController {
@@ -99,9 +98,8 @@ public class ToolController extends BaseController {
     private MqttClientConfig mqttConfig;
     @Resource
     private IToolService toolService;
-    // 令牌秘钥
-    @Value("${token.secret}")
-    private String secret;
+    @Resource
+    private TokenService tokenService;
 
     @Resource
     private RedisCache redisCache;
@@ -114,7 +112,7 @@ public class ToolController extends BaseController {
     /**
      * 用户注册
      */
-    @ApiOperation("用户注册")
+    @Operation(summary = "用户注册")
     @PostMapping("/register")
     public AjaxResult register(@RequestBody RegisterUserInput user) {
         String msg = toolService.register(user);
@@ -124,8 +122,8 @@ public class ToolController extends BaseController {
     /**
      * 获取用户列表
      */
-    @ApiOperation("获取用户列表")
-    @PreAuthorize("@ss.hasPermi('system:user:list')")
+    @Operation(summary = "获取用户列表")
+    @SaCheckPermission("system:user:list")
     @RateLimiter(count = 120, limitType = LimitType.USER)
     @GetMapping("/userList")
     public TableDataInfo list(@RequestParam(value = "userId", required = false) Long userId,
@@ -165,23 +163,14 @@ public class ToolController extends BaseController {
      */
     private boolean isValidWebSession(String token) {
         try {
-            Claims claims = Jwts.parser().setSigningKey(secret).parseClaimsJws(token).getBody();
-            String uuid = (String) claims.get(Constants.LOGIN_USER_KEY);
-            if (StringUtils.isEmpty(uuid)) {
-                return false;
-            }
-            LoginUser loginUser = redisCache.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY + uuid);
-            if (loginUser == null || loginUser.getUser() == null) {
-                return false;
-            }
-            SysUser user = loginUser.getUser();
-            return "0".equals(user.getStatus()) && !"2".equals(user.getDelFlag());
+            LoginUser loginUser = tokenService.getLoginUserByToken(token);
+            return loginUser != null && !com.fastbee.common.utils.PasswordPolicy.requiresChange(loginUser);
         } catch (Exception ex) {
             return false;
         }
     }
 
-    @ApiOperation("mqtt认证")
+    @Operation(summary = "mqtt认证")
     @PostMapping("/mqtt/auth")
     public ResponseEntity mqttAuth(@RequestHeader(value = MQTT_CALLBACK_TOKEN_HEADER, required = false) String callbackToken,
                                    @RequestParam(required = false) String clientid,
@@ -227,7 +216,7 @@ public class ToolController extends BaseController {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Unauthorized");
     }
 
-    @ApiOperation("mqtt认证")
+    @Operation(summary = "mqtt认证")
     @PostMapping("/mqtt/authv5")
     public ResponseEntity mqttAuthv5(@RequestHeader(value = MQTT_CALLBACK_TOKEN_HEADER, required = false) String callbackToken,
                                      @RequestBody(required = false) JSONObject json) {
@@ -275,7 +264,7 @@ public class ToolController extends BaseController {
         return ResponseEntity.ok(result);
     }
 
-    @ApiOperation("mqtt钩子处理")
+    @Operation(summary = "mqtt钩子处理")
     @PostMapping("/mqtt/webhook")
     public ResponseEntity<Void> webHookProcess(
             @RequestHeader(value = MQTT_WEBHOOK_TOKEN_HEADER, required = false) String webhookToken,
@@ -293,7 +282,7 @@ public class ToolController extends BaseController {
         return ResponseEntity.ok().build();
     }
 
-    @ApiOperation("mqtt钩子处理")
+    @Operation(summary = "mqtt钩子处理")
     @PostMapping("/mqtt/webhookv5")
     public ResponseEntity<Void> webHookProcessv5(
             @RequestHeader(value = MQTT_WEBHOOK_TOKEN_HEADER, required = false) String webhookToken,
@@ -398,7 +387,7 @@ public class ToolController extends BaseController {
     }
 
 
-    @ApiOperation("获取NTP时间")
+    @Operation(summary = "获取NTP时间")
     @GetMapping("/ntp")
     public JSONObject ntp(@RequestParam Long deviceSendTime) {
         JSONObject ntpJson = new JSONObject();
@@ -412,7 +401,7 @@ public class ToolController extends BaseController {
      * 文件上传
      */
     @PostMapping("/upload")
-    @ApiOperation("文件上传")
+    @Operation(summary = "文件上传")
     public AjaxResult uploadFile(MultipartFile file) throws Exception {
         try {
             String filePath = RuoYiConfig.getProfile();
@@ -453,7 +442,7 @@ public class ToolController extends BaseController {
     /**
      * 下载文件
      */
-    @ApiOperation("文件下载")
+    @Operation(summary = "文件下载")
     @GetMapping("/download")
     public void download(String fileName, HttpServletResponse response, HttpServletRequest request) {
         try {
@@ -478,7 +467,7 @@ public class ToolController extends BaseController {
      */
     @Log(title = "SDK生成", businessType = BusinessType.GENCODE)
     @GetMapping("/genSdk")
-    @ApiOperation("生成SDK")
+    @Operation(summary = "生成SDK")
     public void genSdk(HttpServletResponse response, int deviceChip) throws IOException {
         byte[] data = downloadCode(deviceChip);
         genSdk(response, data);
@@ -540,13 +529,13 @@ public class ToolController extends BaseController {
     }
 
     @GetMapping("/getTopics")
-    @ApiOperation("获取所有下发的topic")
+    @Operation(summary = "获取所有下发的topic")
     public AjaxResult getTopics(Boolean isSimulate){
         return AjaxResult.success(TopicsUtils.getAllGet(isSimulate));
     }
 
     @GetMapping("/decode")
-    @ApiOperation("指令编码")
+    @Operation(summary = "指令编码")
     public AjaxResult decode(DeCodeBo bo){
         return AjaxResult.success(deCodeService.protocolDeCode(bo));
     }

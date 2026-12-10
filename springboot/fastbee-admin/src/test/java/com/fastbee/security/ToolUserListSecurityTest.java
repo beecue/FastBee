@@ -25,13 +25,10 @@ import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Field;
 import java.util.Collections;
 import java.util.Date;
@@ -46,7 +43,7 @@ public class ToolUserListSecurityTest {
 
     @After
     public void clearRequest() {
-        SecurityContextHolder.clearContext();
+        TestSaToken.clear();
         RequestContextHolder.resetRequestAttributes();
         PageHelper.clearPage();
     }
@@ -55,7 +52,7 @@ public class ToolUserListSecurityTest {
     public void deniesUsersWithoutListPermissionBeforeTheMapperRuns() throws Exception {
         try (Fixture fixture = new Fixture()) {
             login(42L, "iot:device:list");
-            assertThrows(AccessDeniedException.class, () -> fixture.controller.list(null, null, null, null, null, null, null));
+            assertThrows(cn.dev33.satoken.exception.NotPermissionException.class, () -> fixture.controller.list(null, null, null, null, null, null, null));
             verifyNoInteractions(fixture.users);
             assertNull(PageHelper.getLocalPage());
         }
@@ -136,8 +133,7 @@ public class ToolUserListSecurityTest {
         role.setPermissions(Collections.singleton(permission));
         user.setRoles(Collections.singletonList(role));
         LoginUser principal = new LoginUser(id, user.getDeptId(), user, Collections.singleton(permission));
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(principal, null, Collections.emptyList()));
+        TestSaToken.bind(principal);
     }
 
     private static void inject(Object target, String name, Object value) throws Exception {
@@ -187,9 +183,9 @@ public class ToolUserListSecurityTest {
     }
 
     @Configuration
-    @EnableGlobalMethodSecurity(prePostEnabled = true, proxyTargetClass = true)
     @EnableAspectJAutoProxy(proxyTargetClass = true)
     public static class TestConfig {
+        @Bean public static org.springframework.beans.factory.config.BeanPostProcessor mvcSecurity() { return TestSaToken.mvcControllers(); }
         @Bean("ss")
         public PermissionService permissionService() {
             return new PermissionService();

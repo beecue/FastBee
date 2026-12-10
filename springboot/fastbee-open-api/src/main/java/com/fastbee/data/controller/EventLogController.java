@@ -1,12 +1,9 @@
 package com.fastbee.data.controller;
 
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.iot.domain.EventLog;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +20,9 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.iot.service.IEventLogService;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.common.core.page.TableDataInfo;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 事件日志Controller
@@ -30,7 +30,7 @@ import com.fastbee.common.core.page.TableDataInfo;
  * @author kerwincui
  * @date 2023-03-28
  */
-@Api(tags = "事件日志")
+@Tag(name = "事件日志")
 @RestController
 @RequestMapping("/iot/event")
 public class EventLogController extends BaseController
@@ -41,8 +41,8 @@ public class EventLogController extends BaseController
     /**
      * 查询事件日志列表
      */
-    @ApiOperation("查询事件日志列表")
-    @PreAuthorize("@ss.hasPermi('iot:event:list')")
+    @Operation(summary = "查询事件日志列表")
+    @SaCheckPermission("iot:event:list")
     @GetMapping("/list")
     public TableDataInfo list(EventLog eventLog)
     {
@@ -54,8 +54,8 @@ public class EventLogController extends BaseController
     /**
      * 导出事件日志列表
      */
-    @ApiOperation("导出事件日志列表")
-    @PreAuthorize("@ss.hasPermi('iot:event:export')")
+    @Operation(summary = "导出事件日志列表")
+    @SaCheckPermission("iot:event:export")
     @Log(title = "事件日志", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, EventLog eventLog)
@@ -68,8 +68,8 @@ public class EventLogController extends BaseController
     /**
      * 获取事件日志详细信息
      */
-    @ApiOperation("获取事件日志详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:event:query')")
+    @Operation(summary = "获取事件日志详细信息")
+    @SaCheckPermission("iot:event:query")
     @GetMapping(value = "/{logId}")
     public AjaxResult getInfo(@PathVariable("logId") Long logId)
     {
@@ -79,8 +79,8 @@ public class EventLogController extends BaseController
     /**
      * 新增事件日志
      */
-    @ApiOperation("新增事件日志")
-    @PreAuthorize("@ss.hasPermi('iot:event:add')")
+    @Operation(summary = "新增事件日志")
+    @SaCheckPermission("iot:event:add")
     @Log(title = "事件日志", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody EventLog eventLog)
@@ -91,8 +91,8 @@ public class EventLogController extends BaseController
     /**
      * 修改事件日志
      */
-    @ApiOperation("修改事件日志")
-    @PreAuthorize("@ss.hasPermi('iot:event:edit')")
+    @Operation(summary = "修改事件日志")
+    @SaCheckPermission("iot:event:edit")
     @Log(title = "事件日志", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody EventLog eventLog)
@@ -103,8 +103,8 @@ public class EventLogController extends BaseController
     /**
      * 删除事件日志
      */
-    @ApiOperation("删除事件日志")
-    @PreAuthorize("@ss.hasPermi('iot:event:remove')")
+    @Operation(summary = "删除事件日志")
+    @SaCheckPermission("iot:event:remove")
     @Log(title = "事件日志", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{logIds}")
     public AjaxResult remove(@PathVariable Long[] logIds)

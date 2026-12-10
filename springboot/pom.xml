@@ -25,8 +25,10 @@
         <maven-surefire-plugin.version>3.5.3</maven-surefire-plugin.version>
         <lombok-mapstruct-binding.version>0.2.0</lombok-mapstruct-binding.version>
         <bitwalker.version>1.21</bitwalker.version>
-        <swagger.version>3.0.0</swagger.version>
-        <io.swagger.version>1.6.2</io.swagger.version>
+        <springdoc.version>2.8.13</springdoc.version>
+        <sa-token.version>1.44.0</sa-token.version>
+        <jsqlparser.version>4.9</jsqlparser.version>
+        <io.swagger.version>2.2.36</io.swagger.version>
         <kaptcha.version>2.3.3</kaptcha.version>
         <mybatis-spring-boot.version>2.2.0</mybatis-spring-boot.version>
         <oshi.version>6.6.5</oshi.version>
@@ -37,7 +39,7 @@
         <velocity.version>2.3</velocity.version>
         <jwt.version>0.9.1</jwt.version>
         <justAuth.version>1.16.5</justAuth.version>
-        <forest.version>1.5.36</forest.version>
+        <forest.version>1.7.1</forest.version>
         <lombok.version>1.18.36</lombok.version>
         <rocketmq.version>2.2.1</rocketmq.version>
         <hutool.version>5.8.20</hutool.version>
@@ -79,7 +81,7 @@
             <!-- 阿里数据库连接池 -->
             <dependency>
                 <groupId>com.alibaba</groupId>
-                <artifactId>druid-spring-boot-starter</artifactId>
+                <artifactId>druid-spring-boot-3-starter</artifactId>
                 <version>${druid.version}</version>
             </dependency>
 
@@ -97,7 +99,7 @@
 <!--                <version>${mybatis-spring-boot.version}</version>-->
 <!--            </dependency>-->
 
-            <!-- 本轮common使用Boot3的公开starter，其他模块在P1-01B逐项迁移。 -->
+            <!-- 后端统一使用公开的Boot3适配依赖。 -->
             <dependency>
                 <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
@@ -109,7 +111,7 @@
                 <version>${dynamic-datasource.version}</version>
             </dependency>
 
-            <!-- Maven会读取所有子项目模型；以下沿用Boot2.5.15原管理版本，未编译/运行规则及SIP模块。 -->
+            <!-- 保留协议/规则所需的传统公开库版本，避免Boot升级改变独立契约。 -->
             <dependency>
                 <groupId>org.codehaus.groovy</groupId>
                 <artifactId>groovy</artifactId>
@@ -126,10 +128,10 @@
                 <version>3.14.9</version>
             </dependency>
 
-            <!-- 保留旧admin坐标的模型版本；驱动迁移与运行验证归P1-01B，本轮不连接数据库。 -->
+            <!-- 驱动坐标迁移，保持8.0.33版本及既有MySQL兼容范围。 -->
             <dependency>
-                <groupId>mysql</groupId>
-                <artifactId>mysql-connector-java</artifactId>
+                <groupId>com.mysql</groupId>
+                <artifactId>mysql-connector-j</artifactId>
                 <version>8.0.33</version>
             </dependency>
             <dependency>
@@ -142,23 +144,11 @@
             <!-- mybatis plus -->
             <dependency>
                 <groupId>com.baomidou</groupId>
-                <artifactId>mybatis-plus-boot-starter</artifactId>
-                <version>${mybatis-plus.version}</version>
-            </dependency>
-
-            <dependency>
-                <groupId>com.baomidou</groupId>
                 <artifactId>mybatis-plus-generator</artifactId>
                 <version>${mybatis-plus-generator.version}</version>
             </dependency>
 
             <!-- 动态数据源 -->
-            <dependency>
-                <groupId>com.baomidou</groupId>
-                <artifactId>dynamic-datasource-spring-boot-starter</artifactId>
-                <version>${dynamic-datasource.version}</version>
-            </dependency>
-
             <dependency>
                 <groupId>org.eclipse.paho</groupId>
                 <artifactId>org.eclipse.paho.client.mqttv3</artifactId>
@@ -166,8 +156,8 @@
             </dependency>
 
             <dependency>
-                <groupId>io.swagger</groupId>
-                <artifactId>swagger-annotations</artifactId>
+                <groupId>io.swagger.core.v3</groupId>
+                <artifactId>swagger-annotations-jakarta</artifactId>
                 <version>${io.swagger.version}</version>
             </dependency>
 
@@ -198,18 +188,6 @@
             </dependency>
 
             <!-- Swagger3依赖 -->
-            <dependency>
-                <groupId>io.springfox</groupId>
-                <artifactId>springfox-boot-starter</artifactId>
-                <version>${swagger.version}</version>
-                <exclusions>
-                    <exclusion>
-                        <groupId>io.swagger</groupId>
-                        <artifactId>swagger-models</artifactId>
-                    </exclusion>
-                </exclusions>
-            </dependency>
-
             <!-- io常用工具类 -->
             <dependency>
                 <groupId>commons-io</groupId>
@@ -480,6 +458,31 @@
                 <version>${easyexcel.version}</version>
             </dependency>
 
+            <dependency>
+                <groupId>cn.dev33</groupId>
+                <artifactId>sa-token-spring-boot3-starter</artifactId>
+                <version>${sa-token.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>cn.dev33</groupId>
+                <artifactId>sa-token-redis-template</artifactId>
+                <version>${sa-token.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.baomidou</groupId>
+                <artifactId>mybatis-plus-jsqlparser-4.9</artifactId>
+                <version>${mybatis-plus.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.jsqlparser</groupId>
+                <artifactId>jsqlparser</artifactId>
+                <version>${jsqlparser.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 

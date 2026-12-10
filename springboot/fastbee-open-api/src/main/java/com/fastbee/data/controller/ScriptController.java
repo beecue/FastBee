@@ -9,11 +9,12 @@ import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.iot.domain.Script;
 import com.fastbee.iot.service.IScriptService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
 
 /**
  * 规则引擎脚本Controller
@@ -31,7 +32,7 @@ public class ScriptController extends BaseController
     /**
      * 查询规则引擎脚本列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:list')")
+    @SaCheckPermission("iot:script:list")
     @GetMapping("/list")
     public TableDataInfo list(Script ruleScript)
     {
@@ -43,7 +44,7 @@ public class ScriptController extends BaseController
     /**
      * 导出规则引擎脚本列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:export')")
+    @SaCheckPermission("iot:script:export")
     @Log(title = "规则引擎脚本", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, Script ruleScript)
@@ -56,7 +57,7 @@ public class ScriptController extends BaseController
     /**
      * 获取规则引擎脚本详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:query')")
+    @SaCheckPermission("iot:script:query")
     @GetMapping(value = "/{scriptId}")
     public AjaxResult getInfo(@PathVariable("scriptId") String scriptId)
     {
@@ -66,7 +67,7 @@ public class ScriptController extends BaseController
     /**
      * 新增规则引擎脚本
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:add')")
+    @SaCheckPermission("iot:script:add")
     @Log(title = "规则引擎脚本", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody Script ruleScript)
@@ -77,7 +78,7 @@ public class ScriptController extends BaseController
     /**
      * 修改规则引擎脚本
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:edit')")
+    @SaCheckPermission("iot:script:edit")
     @Log(title = "规则引擎脚本", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody Script ruleScript)
@@ -88,7 +89,7 @@ public class ScriptController extends BaseController
     /**
      * 获取规则引擎脚本日志
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:query')")
+    @SaCheckPermission("iot:script:query")
     @GetMapping(value = "/log/{scriptId}")
     public AjaxResult getScriptLog(@PathVariable("scriptId") String scriptId) {
         return success(scriptService.selectRuleScriptLog("script", scriptId));
@@ -98,7 +99,7 @@ public class ScriptController extends BaseController
     /**
      * 删除规则引擎脚本
      */
-    @PreAuthorize("@ss.hasPermi('iot:script:remove')")
+    @SaCheckPermission("iot:script:remove")
     @Log(title = "规则引擎脚本", businessType = BusinessType.DELETE)
     @DeleteMapping("/{scriptIds}")
     public AjaxResult remove(@PathVariable String[] scriptIds)
@@ -109,7 +110,7 @@ public class ScriptController extends BaseController
     /**
      * 验证规则脚本
      */
-    @PreAuthorize("@ss.hasAnyPermi('iot:script:add,iot:script:edit')")
+    @SaCheckPermission(value = {"iot:script:add", "iot:script:edit"}, mode = SaMode.OR)
     @PostMapping("/validate")
     public AjaxResult validateScript(@RequestBody Script ruleScript)
     {

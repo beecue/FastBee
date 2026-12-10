@@ -36,9 +36,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.annotation.method.configuration.EnableGlobalMethodSecurity;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
@@ -60,7 +57,7 @@ public class SipVideoAuthorizationTest {
 
     @After
     public void clearAuthentication() {
-        SecurityContextHolder.clearContext();
+        TestSaToken.clear();
         RequestContextHolder.resetRequestAttributes();
     }
 
@@ -73,9 +70,9 @@ public class SipVideoAuthorizationTest {
             SipDeviceChannelMapper channels = context.getBean(SipDeviceChannelMapper.class);
 
             login(21L, "iot:device:list");
-            assertThrows(AccessDeniedException.class, () -> player.play(DEVICE, CHANNEL));
-            assertThrows(AccessDeniedException.class, () -> player.getBigScreenUrl(DEVICE, CHANNEL));
-            assertThrows(AccessDeniedException.class, () -> player.closeStream(DEVICE, CHANNEL, STREAM));
+            assertThrows(cn.dev33.satoken.exception.NotPermissionException.class, () -> player.play(DEVICE, CHANNEL));
+            assertThrows(cn.dev33.satoken.exception.NotPermissionException.class, () -> player.getBigScreenUrl(DEVICE, CHANNEL));
+            assertThrows(cn.dev33.satoken.exception.NotPermissionException.class, () -> player.closeStream(DEVICE, CHANNEL, STREAM));
             verifyNoInteractions(channels, play);
 
             SipDeviceChannel channel = new SipDeviceChannel();
@@ -279,8 +276,7 @@ public class SipVideoAuthorizationTest {
 
     private static void login(Long userId, String permission) {
         LoginUser principal = new LoginUser(userId, null, new SysUser(userId), Collections.singleton(permission));
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(principal, null, Collections.emptyList()));
+        TestSaToken.bind(principal);
     }
 
     private static void inject(Object target, String name, Object value) throws ReflectiveOperationException {
@@ -290,8 +286,8 @@ public class SipVideoAuthorizationTest {
     }
 
     @Configuration
-    @EnableGlobalMethodSecurity(prePostEnabled = true)
     public static class PlayerTestConfig {
+        @Bean public static org.springframework.beans.factory.config.BeanPostProcessor mvcSecurity() { return TestSaToken.mvcControllers(); }
         @Bean("ss")
         public PermissionService permissionService() {
             return new PermissionService();

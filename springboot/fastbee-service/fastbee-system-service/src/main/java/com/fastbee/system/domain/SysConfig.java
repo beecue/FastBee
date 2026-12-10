@@ -1,48 +1,47 @@
 package com.fastbee.system.domain;
 
-import javax.validation.constraints.NotBlank;
-import javax.validation.constraints.Size;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.annotation.Excel.ColumnType;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 参数配置表 sys_config
  * 
  * @author ruoyi
  */
-@ApiModel(value = "SysConfig", description = "参数配置表 sys_config")
+@Schema(name = "SysConfig", description = "参数配置表 sys_config")
 public class SysConfig extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 参数主键 */
-    @ApiModelProperty("参数主键")
+    @Schema(description = "参数主键")
     @Excel(name = "参数主键", cellType = ColumnType.NUMERIC)
     private Long configId;
 
     /** 参数名称 */
-    @ApiModelProperty("参数名称")
+    @Schema(description = "参数名称")
     @Excel(name = "参数名称")
     private String configName;
 
     /** 参数键名 */
-    @ApiModelProperty("参数键名")
+    @Schema(description = "参数键名")
     @Excel(name = "参数键名")
     private String configKey;
 
     /** 参数键值 */
-    @ApiModelProperty("参数键值")
+    @Schema(description = "参数键值")
     @Excel(name = "参数键值")
     private String configValue;
 
     /** 系统内置（Y是 N否） */
-    @ApiModelProperty("系统内置（Y是 N否）")
+    @Schema(description = "系统内置（Y是 N否）")
     @Excel(name = "系统内置", readConverterExp = "Y=是,N=否")
     private String configType;
 

@@ -6,11 +6,11 @@ import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.enums.BusinessType;
 import com.fastbee.sip.domain.SipConfig;
 import com.fastbee.sip.service.ISipConfigService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * sip系统配置Controller
@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.*;
  * @author zhuangpeng.li
  * @date 2022-11-30
  */
-@Api(tags = "sip系统配置")
+@Tag(name = "sip系统配置")
 @RestController
 @RequestMapping("/sip/sipconfig")
 public class SipConfigController extends BaseController {
@@ -28,8 +28,8 @@ public class SipConfigController extends BaseController {
     /**
      * 获取产品下第一条sip系统配置详细信息
      */
-    @ApiOperation("获取产品下sip系统配置信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:query')")
+    @Operation(summary = "获取产品下sip系统配置信息")
+    @SaCheckPermission("iot:video:query")
     @GetMapping(value = "/{productId}/{isDefault}")
     public AjaxResult getInfo(@PathVariable("productId") Long productId, @PathVariable("isDefault") Boolean isDefault) {
         SipConfig sipConfig = isDefault ? sipConfigService.GetDefaultSipConfig() : sipConfigService.selectSipConfigByProductId(productId);
@@ -39,8 +39,8 @@ public class SipConfigController extends BaseController {
     /**
      * 新增sip系统配置
      */
-    @ApiOperation("新增sip系统配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:add')")
+    @Operation(summary = "新增sip系统配置")
+    @SaCheckPermission("iot:video:add")
     @Log(title = "sip系统配置", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody SipConfig sipConfig) {
@@ -50,8 +50,8 @@ public class SipConfigController extends BaseController {
     /**
      * 修改sip系统配置
      */
-    @ApiOperation("修改sip系统配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:edit')")
+    @Operation(summary = "修改sip系统配置")
+    @SaCheckPermission("iot:video:edit")
     @Log(title = "sip系统配置", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody SipConfig sipConfig) {
@@ -61,16 +61,16 @@ public class SipConfigController extends BaseController {
     /**
      * 删除sip系统配置
      */
-    @ApiOperation("删除sip系统配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "删除sip系统配置")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "sip系统配置", businessType = BusinessType.DELETE)
     @DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids) {
         return toAjax(sipConfigService.deleteSipConfigByIds(ids));
     }
 
-    @ApiOperation("批量删除sip系统配置")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "批量删除sip系统配置")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "sip系统配置", businessType = BusinessType.DELETE)
     @DeleteMapping("/product/{productIds}")
     public AjaxResult removeByProductId(@PathVariable Long[] productIds) {

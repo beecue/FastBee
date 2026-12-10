@@ -1,11 +1,8 @@
 package com.fastbee.data.controller.protocol;
 
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,6 +20,10 @@ import com.fastbee.iot.domain.Protocol;
 import com.fastbee.iot.service.IProtocolService;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.common.core.page.TableDataInfo;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 协议Controller
@@ -30,7 +31,7 @@ import com.fastbee.common.core.page.TableDataInfo;
  * @author kerwincui
  * @date 2022-12-07
  */
-@Api(tags = "协议")
+@Tag(name = "协议")
 @RestController
 @RequestMapping("/iot/protocol")
 public class ProtocolController extends BaseController
@@ -41,8 +42,8 @@ public class ProtocolController extends BaseController
     /**
      * 查询协议列表
      */
-    @ApiOperation("查询协议列表")
-    @PreAuthorize("@ss.hasAnyPermi('iot:protocol:list,iot:product:add,iot:product:edit,iot:product:query')")
+    @Operation(summary = "查询协议列表")
+    @SaCheckPermission(value = {"iot:protocol:list", "iot:product:add", "iot:product:edit", "iot:product:query"}, mode = SaMode.OR)
     @GetMapping("/list")
     public TableDataInfo list(Protocol protocol)
     {
@@ -54,8 +55,8 @@ public class ProtocolController extends BaseController
     /**
      * 导出协议列表
      */
-    @ApiOperation("导出协议列表")
-    @PreAuthorize("@ss.hasPermi('iot:protocol:export')")
+    @Operation(summary = "导出协议列表")
+    @SaCheckPermission("iot:protocol:export")
     @Log(title = "协议", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, Protocol protocol)
@@ -68,8 +69,8 @@ public class ProtocolController extends BaseController
     /**
      * 获取协议详细信息
      */
-    @ApiOperation("获取协议详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:protocol:query')")
+    @Operation(summary = "获取协议详细信息")
+    @SaCheckPermission("iot:protocol:query")
     @GetMapping(value = "/{id}")
     public AjaxResult getInfo(@PathVariable("id") Long id)
     {
@@ -79,8 +80,8 @@ public class ProtocolController extends BaseController
     /**
      * 新增协议
      */
-    @ApiOperation("新增协议")
-    @PreAuthorize("@ss.hasPermi('iot:protocol:add')")
+    @Operation(summary = "新增协议")
+    @SaCheckPermission("iot:protocol:add")
     @Log(title = "协议", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody Protocol protocol)
@@ -91,8 +92,8 @@ public class ProtocolController extends BaseController
     /**
      * 修改协议
      */
-    @ApiOperation("修改协议")
-    @PreAuthorize("@ss.hasPermi('iot:protocol:edit')")
+    @Operation(summary = "修改协议")
+    @SaCheckPermission("iot:protocol:edit")
     @Log(title = "协议", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody Protocol protocol)
@@ -103,8 +104,8 @@ public class ProtocolController extends BaseController
     /**
      * 删除协议
      */
-    @ApiOperation("删除协议")
-    @PreAuthorize("@ss.hasPermi('iot:protocol:remove')")
+    @Operation(summary = "删除协议")
+    @SaCheckPermission("iot:protocol:remove")
     @Log(title = "协议", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{ids}")
     public AjaxResult remove(@PathVariable Long[] ids)

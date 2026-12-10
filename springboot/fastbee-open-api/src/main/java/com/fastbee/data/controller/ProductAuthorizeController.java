@@ -1,13 +1,10 @@
 package com.fastbee.data.controller;
 
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.iot.model.ProductAuthorizeVO;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.apache.poi.ss.formula.functions.T;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import com.fastbee.common.annotation.Log;
@@ -18,6 +15,9 @@ import com.fastbee.iot.domain.ProductAuthorize;
 import com.fastbee.iot.service.IProductAuthorizeService;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.common.core.page.TableDataInfo;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 产品授权码Controller
@@ -25,7 +25,7 @@ import com.fastbee.common.core.page.TableDataInfo;
  * @author kami
  * @date 2022-04-11
  */
-@Api(tags = "产品授权码")
+@Tag(name = "产品授权码")
 @RestController
 @RequestMapping("/iot/authorize")
 public class ProductAuthorizeController extends BaseController
@@ -36,8 +36,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 查询产品授权码列表
      */
-    @ApiOperation("查询产品授权码列表")
-    @PreAuthorize("@ss.hasPermi('iot:product:list')")
+    @Operation(summary = "查询产品授权码列表")
+    @SaCheckPermission("iot:product:list")
     @GetMapping("/list")
     public TableDataInfo list(ProductAuthorize productAuthorize)
     {
@@ -49,8 +49,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 导出产品授权码列表
      */
-    @ApiOperation("导出产品授权码列表")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:export')")
+    @Operation(summary = "导出产品授权码列表")
+    @SaCheckPermission("iot:authorize:export")
     @Log(title = "产品授权码", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, ProductAuthorize productAuthorize)
@@ -63,8 +63,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 获取产品授权码详细信息
      */
-    @ApiOperation("获取产品授权码详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:query')")
+    @Operation(summary = "获取产品授权码详细信息")
+    @SaCheckPermission("iot:authorize:query")
     @GetMapping(value = "/{authorizeId}")
     public AjaxResult getInfo(@PathVariable("authorizeId") Long authorizeId)
     {
@@ -74,8 +74,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 新增产品授权码
      */
-    @ApiOperation("新增产品授权码")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:add')")
+    @Operation(summary = "新增产品授权码")
+    @SaCheckPermission("iot:authorize:add")
     @Log(title = "产品授权码", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody ProductAuthorize productAuthorize)
@@ -86,8 +86,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 根据数量批量新增产品授权码
      */
-    @ApiOperation("根据数量批量新增产品授权码")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:add')")
+    @Operation(summary = "根据数量批量新增产品授权码")
+    @SaCheckPermission("iot:authorize:add")
     @Log(title = "根据数量批量新增产品授权码", businessType = BusinessType.INSERT)
     @PostMapping("addProductAuthorizeByNum")
     public AjaxResult addProductAuthorizeByNum(@RequestBody ProductAuthorizeVO productAuthorizeVO)
@@ -98,8 +98,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 修改产品授权码
      */
-    @ApiOperation("修改产品授权码")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:edit')")
+    @Operation(summary = "修改产品授权码")
+    @SaCheckPermission("iot:authorize:edit")
     @Log(title = "产品授权码", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody ProductAuthorize productAuthorize)
@@ -110,8 +110,8 @@ public class ProductAuthorizeController extends BaseController
     /**
      * 删除产品授权码
      */
-    @ApiOperation("删除产品授权码")
-    @PreAuthorize("@ss.hasPermi('iot:authorize:remove')")
+    @Operation(summary = "删除产品授权码")
+    @SaCheckPermission("iot:authorize:remove")
     @Log(title = "产品授权码", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{authorizeIds}")
     public AjaxResult remove(@PathVariable Long[] authorizeIds)

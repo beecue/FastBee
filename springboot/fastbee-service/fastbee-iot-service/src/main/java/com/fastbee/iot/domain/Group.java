@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 设备分组对象 iot_group
@@ -13,37 +12,37 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kerwincui
  * @date 2021-12-16
  */
-@ApiModel(value = "Group", description = "设备分组对象 iot_group")
+@Schema(name = "Group", description = "设备分组对象 iot_group")
 public class Group extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 分组ID */
-    @ApiModelProperty("分组ID")
+    @Schema(description = "分组ID")
     private Long groupId;
 
     /** 分组名称 */
-    @ApiModelProperty("分组名称")
+    @Schema(description = "分组名称")
     @Excel(name = "分组名称")
     private String groupName;
 
     /** 分组排序 */
-    @ApiModelProperty("分组排序")
+    @Schema(description = "分组排序")
     @Excel(name = "分组排序")
     private Long groupOrder;
 
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     @Excel(name = "用户ID")
     private Long userId;
 
     /** 用户昵称 */
-    @ApiModelProperty("用户昵称")
+    @Schema(description = "用户昵称")
     @Excel(name = "用户昵称")
     private String userName;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志")
+    @Schema(description = "删除标志")
     private String delFlag;
 
     public void setGroupId(Long groupId) 

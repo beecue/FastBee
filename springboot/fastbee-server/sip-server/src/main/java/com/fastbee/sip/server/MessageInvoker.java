@@ -3,8 +3,8 @@ package com.fastbee.sip.server;
 import com.fastbee.sip.domain.SipDevice;
 import com.fastbee.sip.server.msg.DeviceControl;
 
-import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import javax.sip.RequestEvent;
 import java.util.Date;
 

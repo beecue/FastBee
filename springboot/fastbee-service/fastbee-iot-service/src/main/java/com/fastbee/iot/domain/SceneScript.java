@@ -2,9 +2,9 @@ package com.fastbee.iot.domain;
 
 import com.fastbee.common.annotation.Excel;
 import com.fasterxml.jackson.annotation.JsonFormat;
-import io.swagger.annotations.ApiModel;
 
 import java.util.Date;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 场景脚本对象 iot_scene_script
@@ -12,7 +12,7 @@ import java.util.Date;
  * @author kerwincui
  * @date 2023-12-27
  */
-@ApiModel(value = "SceneScript", description = "场景脚本")
+@Schema(name = "SceneScript", description = "场景脚本")
 public class SceneScript
 {
     private static final long serialVersionUID = 1L;

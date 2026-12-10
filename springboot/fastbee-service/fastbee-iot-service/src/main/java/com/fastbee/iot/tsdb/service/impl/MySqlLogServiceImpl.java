@@ -11,7 +11,7 @@ import com.fastbee.iot.tsdb.service.ILogService;
 import com.fastbee.iot.mapper.DeviceLogMapper;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.Date;

@@ -1,6 +1,6 @@
 package com.fastbee.framework.web.exception;
 
-import javax.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.access.AccessDeniedException;
@@ -18,6 +18,10 @@ import com.fastbee.common.exception.DemoModeException;
 import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.common.utils.html.EscapeUtil;
+import cn.dev33.satoken.exception.NotLoginException;
+import cn.dev33.satoken.exception.NotPermissionException;
+import cn.dev33.satoken.exception.NotRoleException;
+import com.fastbee.common.utils.MessageUtils;
 
 /**
  * 全局异常处理器
@@ -37,7 +41,17 @@ public class GlobalExceptionHandler
     {
         String requestURI = request.getRequestURI();
         log.error("请求地址'{}',权限校验失败'{}'", requestURI, e.getMessage());
-        return AjaxResult.error(HttpStatus.FORBIDDEN, "没有权限，请联系管理员授权");
+        return AjaxResult.error(HttpStatus.FORBIDDEN, MessageUtils.message("security.forbidden"));
+    }
+
+    @ExceptionHandler(NotLoginException.class)
+    public AjaxResult handleNotLogin(NotLoginException e) {
+        return AjaxResult.error(HttpStatus.UNAUTHORIZED, MessageUtils.message("user.not.login"));
+    }
+
+    @ExceptionHandler({NotPermissionException.class, NotRoleException.class})
+    public AjaxResult handlePermission(RuntimeException e) {
+        return AjaxResult.error(HttpStatus.FORBIDDEN, MessageUtils.message("security.forbidden"));
     }
 
     /**

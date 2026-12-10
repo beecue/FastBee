@@ -6,7 +6,7 @@ import com.fastbee.system.mapper.SysTranslateMapper;
 import com.fastbee.system.service.ISysTranslateService;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.List;
 
 import static com.fastbee.common.constant.Constants.*;

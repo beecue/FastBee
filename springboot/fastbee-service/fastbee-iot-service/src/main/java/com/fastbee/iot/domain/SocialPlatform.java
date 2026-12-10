@@ -2,10 +2,9 @@ package com.fastbee.iot.domain;
 
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 第三方登录平台控制对象 iot_social_platform
@@ -13,75 +12,75 @@ import org.apache.commons.lang3.builder.ToStringStyle;
  * @author kerwincui
  * @date 2022-04-11
  */
-@ApiModel(value = "SocialPlatform", description = "第三方登录平台控制对象 iot_social_platform")
+@Schema(name = "SocialPlatform", description = "第三方登录平台控制对象 iot_social_platform")
 public class SocialPlatform extends BaseEntity {
     private static final long serialVersionUID = 1L;
 
     /**
      * 第三方登录平台主键
      */
-    @ApiModelProperty("第三方登录平台主键")
+    @Schema(description = "第三方登录平台主键")
     private Long socialPlatformId;
 
     /**
      * 第三方登录平台
      */
-    @ApiModelProperty("第三方登录平台")
+    @Schema(description = "第三方登录平台")
     @Excel(name = "第三方登录平台")
     private String platform;
 
     /**
      * 0、内部上线 1、上线 2、下线
      */
-    @ApiModelProperty("0、内部上线 1、上线 2、下线")
+    @Schema(description = "0、内部上线 1、上线 2、下线")
     @Excel(name = "0、内部上线 1、上线 2、下线")
     private String status;
 
     /**
      * 第三方平台申请Id
      */
-    @ApiModelProperty("第三方平台申请Id")
+    @Schema(description = "第三方平台申请Id")
     @Excel(name = "第三方平台申请Id")
     private String clientId;
 
     /**
      * 第三方平台密钥
      */
-    @ApiModelProperty("第三方平台密钥")
+    @Schema(description = "第三方平台密钥")
     @Excel(name = "第三方平台密钥")
     private String secretKey;
 
     /**
      * 用户认证后跳转地址
      */
-    @ApiModelProperty("用户认证后跳转地址")
+    @Schema(description = "用户认证后跳转地址")
     @Excel(name = "用户认证后跳转地址")
     private String redirectUri;
 
     /**
      * 删除标记位(0代表存在，2代表删除)
      */
-    @ApiModelProperty("删除标记位(0代表存在，2代表删除)")
+    @Schema(description = "删除标记位(0代表存在，2代表删除)")
     private String delFlag;
 
     /**
      * 绑定注册登录uri
      */
-    @ApiModelProperty("绑定注册登录uri")
+    @Schema(description = "绑定注册登录uri")
     @Excel(name = "绑定注册登录uri")
     private String bindUri;
 
     /**
      * 跳转登录uri
      */
-    @ApiModelProperty("跳转登录uri")
+    @Schema(description = "跳转登录uri")
     @Excel(name = "跳转登录uri")
     private String redirectLoginUri;
 
     /**
      * 错误提示uri
      */
-    @ApiModelProperty("错误提示uri")
+    @Schema(description = "错误提示uri")
     @Excel(name = "错误提示uri")
     private String errorMsgUri;
 

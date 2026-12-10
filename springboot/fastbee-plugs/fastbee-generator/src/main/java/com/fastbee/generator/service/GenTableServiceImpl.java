@@ -48,7 +48,7 @@ import com.fastbee.generator.util.GenUtils;
 import com.fastbee.generator.util.VelocityInitializer;
 import com.fastbee.generator.util.VelocityUtils;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 
 /**
  * 业务 服务层实现

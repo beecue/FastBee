@@ -12,7 +12,7 @@ import com.fastbee.system.mapper.AppLanguageMapper;
 import com.fastbee.system.service.IAppLanguageService;
 import org.springframework.stereotype.Service;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;

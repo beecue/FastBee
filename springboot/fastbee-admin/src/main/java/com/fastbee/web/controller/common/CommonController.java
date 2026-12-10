@@ -2,12 +2,10 @@ package com.fastbee.web.controller.common;
 
 import java.util.ArrayList;
 import java.util.List;
-import javax.servlet.http.HttpServletRequest;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.common.utils.MessageUtils;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,13 +22,15 @@ import com.fastbee.common.utils.StringUtils;
 import com.fastbee.common.utils.file.FileUploadUtils;
 import com.fastbee.common.utils.file.FileUtils;
 import com.fastbee.framework.config.ServerConfig;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 通用请求处理
  * 
  * @author ruoyi
  */
-@Api(tags = "通用请求处理")
+@Tag(name = "通用请求处理")
 @RestController
 @RequestMapping("/common")
 public class CommonController
@@ -48,7 +48,7 @@ public class CommonController
      * @param fileName 文件名称
      * @param delete 是否删除
      */
-    @ApiOperation("文件下载")
+    @Operation(summary = "文件下载")
     @GetMapping("/download")
     public void fileDownload(String fileName, Boolean delete, HttpServletResponse response, HttpServletRequest request)
     {
@@ -78,7 +78,7 @@ public class CommonController
     /**
      * 通用上传请求（单个）
      */
-    @ApiOperation("单个文件上传")
+    @Operation(summary = "单个文件上传")
     @PostMapping("/upload")
     public AjaxResult uploadFile(MultipartFile file) throws Exception
     {
@@ -105,7 +105,7 @@ public class CommonController
     /**
      * 通用上传请求（多个）
      */
-    @ApiOperation("多个文件上传")
+    @Operation(summary = "多个文件上传")
     @PostMapping("/uploads")
     public AjaxResult uploadFiles(List<MultipartFile> files) throws Exception
     {
@@ -144,7 +144,7 @@ public class CommonController
      * 本地资源通用下载
      */
     @GetMapping("/download/resource")
-    @ApiOperation("本地资源通用下载")
+    @Operation(summary = "本地资源通用下载")
     public void resourceDownload(String resource, HttpServletRequest request, HttpServletResponse response)
             throws Exception
     {

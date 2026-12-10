@@ -8,14 +8,14 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.sip.domain.SipDeviceChannel;
 import com.fastbee.sip.service.ISipDeviceChannelService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 监控设备通道信息Controller
@@ -23,7 +23,7 @@ import java.util.List;
  * @author zhuangpeng.li
  * @date 2022-10-07
  */
-@Api(tags = "监控设备通道信息")
+@Tag(name = "监控设备通道信息")
 @RestController
 @RequestMapping("/sip/channel")
 public class SipDeviceChannelController extends BaseController
@@ -34,8 +34,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 查询监控设备通道信息列表
      */
-    @ApiOperation("查询监控设备通道信息列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "查询监控设备通道信息列表")
+    @SaCheckPermission("iot:video:list")
     @GetMapping("/list")
     public TableDataInfo list(SipDeviceChannel sipDeviceChannel)
     {
@@ -47,8 +47,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 导出监控设备通道信息列表
      */
-    @ApiOperation("导出监控设备通道信息列表")
-    @PreAuthorize("@ss.hasPermi('iot:video:list')")
+    @Operation(summary = "导出监控设备通道信息列表")
+    @SaCheckPermission("iot:video:list")
     @Log(title = "监控设备通道信息", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, SipDeviceChannel sipDeviceChannel)
@@ -61,8 +61,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 获取监控设备通道信息详细信息
      */
-    @ApiOperation("获取监控设备通道信息详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:query')")
+    @Operation(summary = "获取监控设备通道信息详细信息")
+    @SaCheckPermission("iot:video:query")
     @GetMapping(value = "/{channelId}")
     public AjaxResult getInfo(@PathVariable("channelId") Long channelId)
     {
@@ -72,8 +72,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 新增监控设备通道信息
      */
-    @ApiOperation("新增监控设备通道信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:add')")
+    @Operation(summary = "新增监控设备通道信息")
+    @SaCheckPermission("iot:video:add")
     @Log(title = "监控设备通道信息", businessType = BusinessType.INSERT)
     @PostMapping(value = "/{createNum}")
     public AjaxResult add(@PathVariable("createNum") Long createNum, @RequestBody SipDeviceChannel sipDeviceChannel) {
@@ -83,8 +83,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 修改监控设备通道信息
      */
-    @ApiOperation("修改监控设备通道信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:edit')")
+    @Operation(summary = "修改监控设备通道信息")
+    @SaCheckPermission("iot:video:edit")
     @Log(title = "监控设备通道信息", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody SipDeviceChannel sipDeviceChannel)
@@ -95,8 +95,8 @@ public class SipDeviceChannelController extends BaseController
     /**
      * 删除监控设备通道信息
      */
-    @ApiOperation("删除监控设备通道信息")
-    @PreAuthorize("@ss.hasPermi('iot:video:remove')")
+    @Operation(summary = "删除监控设备通道信息")
+    @SaCheckPermission("iot:video:remove")
     @Log(title = "监控设备通道信息", businessType = BusinessType.DELETE)
     @DeleteMapping("/{channelIds}")
     public AjaxResult remove(@PathVariable Long[] channelIds)

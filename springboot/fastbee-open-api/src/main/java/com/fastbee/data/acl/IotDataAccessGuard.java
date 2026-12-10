@@ -13,7 +13,7 @@ import com.fastbee.iot.mapper.ProductMapper;
 import com.fastbee.iot.security.IotCredentialAccess;
 import org.springframework.stereotype.Component;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.Objects;
 
 /**

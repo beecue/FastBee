@@ -8,13 +8,13 @@ import com.fastbee.iot.model.dashBoard.DashMqttStat;
 import com.fastbee.mqtt.manager.ClientManager;
 import com.fastbee.mqtt.manager.RetainMsgManager;
 import com.fastbee.base.service.ISessionStore;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 首页面板和大屏数据
@@ -22,7 +22,7 @@ import javax.annotation.Resource;
  * @author gsb
  * @date 2023/3/27 17:00
  */
-@Api(tags = "首页面板和大屏数据")
+@Tag(name = "首页面板和大屏数据")
 @RestController
 @RequestMapping("/bashBoard")
 public class DashBoardController {
@@ -33,7 +33,7 @@ public class DashBoardController {
     private ISessionStore sessionStore;
 
     @GetMapping("/stats")
-    @ApiOperation("mqtt状态数据")
+    @Operation(summary = "mqtt状态数据")
     public AjaxResult stats() {
         DashMqttStat stat = DashMqttStat.builder()
                 .connection_count(sessionStore.getSessionMap().size())
@@ -51,7 +51,7 @@ public class DashBoardController {
 
 
     @GetMapping("/metrics")
-    @ApiOperation("mqtt统计")
+    @Operation(summary = "mqtt统计")
     public AjaxResult metrics() {
         DashMqttMetrics metrics = DashMqttMetrics.builder()
                 .send_total(getTotal(FastBeeConstant.REDIS.MESSAGE_SEND_TOTAL))

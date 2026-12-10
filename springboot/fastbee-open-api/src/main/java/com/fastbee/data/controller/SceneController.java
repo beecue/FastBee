@@ -9,14 +9,14 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.iot.domain.Scene;
 import com.fastbee.iot.service.ISceneService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 场景联动Controller
@@ -24,7 +24,7 @@ import java.util.List;
  * @author kerwincui
  * @date 2022-01-13
  */
-@Api(tags = "场景联动")
+@Tag(name = "场景联动")
 @RestController
 @RequestMapping("/iot/scene")
 public class SceneController extends BaseController
@@ -35,8 +35,8 @@ public class SceneController extends BaseController
     /**
      * 查询场景联动列表
      */
-    @ApiOperation("查询场景联动列表")
-    @PreAuthorize("@ss.hasPermi('iot:scene:list')")
+    @Operation(summary = "查询场景联动列表")
+    @SaCheckPermission("iot:scene:list")
     @GetMapping("/list")
     public TableDataInfo list(Scene scene)
     {
@@ -48,8 +48,8 @@ public class SceneController extends BaseController
     /**
      * 导出场景联动列表
      */
-    @ApiOperation("导出场景联动列表")
-    @PreAuthorize("@ss.hasPermi('iot:scene:export')")
+    @Operation(summary = "导出场景联动列表")
+    @SaCheckPermission("iot:scene:export")
     @Log(title = "场景联动", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
     public void export(HttpServletResponse response, Scene scene)
@@ -62,8 +62,8 @@ public class SceneController extends BaseController
     /**
      * 获取场景联动详细信息
      */
-    @ApiOperation("获取场景联动详细信息")
-    @PreAuthorize("@ss.hasPermi('iot:scene:query')")
+    @Operation(summary = "获取场景联动详细信息")
+    @SaCheckPermission("iot:scene:query")
     @GetMapping(value = "/{sceneId}")
     public AjaxResult getInfo(@PathVariable("sceneId") Long sceneId)
     {
@@ -73,8 +73,8 @@ public class SceneController extends BaseController
     /**
      * 新增场景联动
      */
-    @ApiOperation("新增场景联动")
-    @PreAuthorize("@ss.hasPermi('iot:scene:add')")
+    @Operation(summary = "新增场景联动")
+    @SaCheckPermission("iot:scene:add")
     @Log(title = "场景联动", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody Scene scene)
@@ -91,8 +91,8 @@ public class SceneController extends BaseController
     /**
      * 修改场景联动
      */
-    @ApiOperation("修改场景联动")
-    @PreAuthorize("@ss.hasPermi('iot:scene:edit')")
+    @Operation(summary = "修改场景联动")
+    @SaCheckPermission("iot:scene:edit")
     @Log(title = "场景联动", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody Scene scene)
@@ -103,8 +103,8 @@ public class SceneController extends BaseController
     /**
      * 删除场景联动
      */
-    @ApiOperation("删除场景联动")
-    @PreAuthorize("@ss.hasPermi('iot:scene:remove')")
+    @Operation(summary = "删除场景联动")
+    @SaCheckPermission("iot:scene:remove")
     @Log(title = "场景联动", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{sceneIds}")
     public AjaxResult remove(@PathVariable Long[] sceneIds)
@@ -115,8 +115,8 @@ public class SceneController extends BaseController
     /**
      * 修改场景联动状态
      */
-    @ApiOperation("修改场景联动状态")
-    @PreAuthorize("@ss.hasPermi('iot:scene:edit')")
+    @Operation(summary = "修改场景联动状态")
+    @SaCheckPermission("iot:scene:edit")
     @Log(title = "场景联动", businessType = BusinessType.UPDATE)
     @PutMapping("/updateStatus")
     public AjaxResult updateStatus(@RequestBody Scene scene)

@@ -16,15 +16,12 @@ import com.fastbee.iot.model.ThingsModelItem.ThingsModel;
 import com.fastbee.iot.model.dto.ThingsModelDTO;
 import com.fastbee.iot.service.IDeviceService;
 import com.fastbee.mq.service.IMqttMessagePublish;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.apache.commons.collections4.CollectionUtils;
 import org.quartz.SchedulerException;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +29,9 @@ import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 设备Controller
@@ -39,7 +39,7 @@ import java.util.stream.Stream;
  * @author kerwincui
  * @date 2021-12-16
  */
-@Api(tags = "设备管理")
+@Tag(name = "设备管理")
 @RestController
 @RequestMapping("/iot/device")
 public class DeviceController extends BaseController
@@ -57,9 +57,9 @@ public class DeviceController extends BaseController
     /**
      * 查询设备列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/list")
-    @ApiOperation("设备分页列表")
+    @Operation(summary = "设备分页列表")
     public TableDataInfo list(Device device)
     {
         startPage();
@@ -69,9 +69,9 @@ public class DeviceController extends BaseController
     /**
      * 查询未分配授权码设备列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/unAuthlist")
-    @ApiOperation("设备分页列表")
+    @Operation(summary = "设备分页列表")
     public TableDataInfo unAuthlist(Device device)
     {
         startPage();
@@ -81,9 +81,9 @@ public class DeviceController extends BaseController
     /**
      * 查询分组可添加设备
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/listByGroup")
-    @ApiOperation("查询分组可添加设备分页列表")
+    @Operation(summary = "查询分组可添加设备分页列表")
     public TableDataInfo listByGroup(Device device)
     {
         startPage();
@@ -93,9 +93,9 @@ public class DeviceController extends BaseController
     /**
      * 查询设备简短列表，主页列表数据
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/shortList")
-    @ApiOperation("设备分页简短列表")
+    @Operation(summary = "设备分页简短列表")
     public TableDataInfo shortList(Device device)
     {
         startPage();
@@ -105,9 +105,9 @@ public class DeviceController extends BaseController
     /**
      * 查询所有设备简短列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:list')")
+    @SaCheckPermission("iot:device:list")
     @GetMapping("/all")
-    @ApiOperation("查询所有设备简短列表")
+    @Operation(summary = "查询所有设备简短列表")
     public TableDataInfo allShortList()
     {
         return getDataTable(deviceService.selectAllDeviceShortList());
@@ -116,10 +116,10 @@ public class DeviceController extends BaseController
     /**
      * 导出设备列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:export')")
+    @SaCheckPermission("iot:device:export")
     @Log(title = "设备", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
-    @ApiOperation("导出设备")
+    @Operation(summary = "导出设备")
     public void export(HttpServletResponse response, Device device)
     {
         List<Device> list = deviceService.selectDeviceList(device);
@@ -130,9 +130,9 @@ public class DeviceController extends BaseController
     /**
      * 获取设备详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/{deviceId}")
-    @ApiOperation("获取设备详情")
+    @Operation(summary = "获取设备详情")
     public AjaxResult getInfo(@PathVariable("deviceId") Long deviceId)
     {
         accessGuard.assertDeviceAccessible(deviceId);
@@ -142,9 +142,9 @@ public class DeviceController extends BaseController
     /**
      * 设备数据同步
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/synchronization/{serialNumber}")
-    @ApiOperation("设备数据同步")
+    @Operation(summary = "设备数据同步")
     public AjaxResult deviceSynchronization(@PathVariable("serialNumber") String serialNumber)
     {
         accessGuard.assertDeviceAccessibleBySerialNumber(serialNumber);
@@ -154,9 +154,9 @@ public class DeviceController extends BaseController
     /**
      * 根据设备编号详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/getDeviceBySerialNumber/{serialNumber}")
-    @ApiOperation("根据设备编号获取设备详情")
+    @Operation(summary = "根据设备编号获取设备详情")
     public AjaxResult getInfoBySerialNumber(@PathVariable("serialNumber") String serialNumber)
     {
         accessGuard.assertDeviceAccessibleBySerialNumber(serialNumber);
@@ -166,9 +166,9 @@ public class DeviceController extends BaseController
     /**
      * 获取设备统计信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/statistic")
-    @ApiOperation("获取设备统计信息")
+    @Operation(summary = "获取设备统计信息")
     public AjaxResult getDeviceStatistic()
     {
         return AjaxResult.success(deviceService.selectDeviceStatistic());
@@ -177,9 +177,9 @@ public class DeviceController extends BaseController
     /**
      * 获取设备详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping(value = "/runningStatus")
-    @ApiOperation("获取设备详情和运行状态")
+    @Operation(summary = "获取设备详情和运行状态")
     public AjaxResult getRunningStatusInfo(Long deviceId, Integer slaveId)
     {
         accessGuard.assertDeviceAccessible(deviceId);
@@ -189,10 +189,10 @@ public class DeviceController extends BaseController
     /**
      * 新增设备
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:add')")
+    @SaCheckPermission("iot:device:add")
     @Log(title = "添加设备", businessType = BusinessType.INSERT)
     @PostMapping
-    @ApiOperation("添加设备")
+    @Operation(summary = "添加设备")
     public AjaxResult add(@RequestBody Device device)
     {
         return AjaxResult.success(deviceService.insertDevice(device));
@@ -201,10 +201,10 @@ public class DeviceController extends BaseController
     /**
      * 设备关联用户
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:add')")
+    @SaCheckPermission("iot:device:add")
     @Log(title = "设备关联用户", businessType = BusinessType.UPDATE)
     @PostMapping("/relateUser")
-    @ApiOperation("设备关联用户")
+    @Operation(summary = "设备关联用户")
     public AjaxResult relateUser(@RequestBody DeviceRelateUserInput deviceRelateUserInput)
     {
         if (deviceRelateUserInput.getUserId() == null || deviceRelateUserInput.getUserId() <= 0) {
@@ -219,10 +219,10 @@ public class DeviceController extends BaseController
     /**
      * 修改设备
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "修改设备", businessType = BusinessType.UPDATE)
     @PutMapping
-    @ApiOperation("修改设备")
+    @Operation(summary = "修改设备")
     public AjaxResult edit(@RequestBody Device device)
     {
         accessGuard.assertDeviceAccessible(device.getDeviceId());
@@ -232,10 +232,10 @@ public class DeviceController extends BaseController
     /**
      * 重置设备状态
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @SaCheckPermission("iot:device:edit")
     @Log(title = "重置设备状态", businessType = BusinessType.UPDATE)
     @PutMapping("/reset/{serialNumber}")
-    @ApiOperation("重置设备状态")
+    @Operation(summary = "重置设备状态")
     public AjaxResult resetDeviceStatus(@PathVariable String serialNumber)
     {
         accessGuard.assertDeviceAccessibleBySerialNumber(serialNumber);
@@ -247,10 +247,10 @@ public class DeviceController extends BaseController
     /**
      * 删除设备
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:remove')")
+    @SaCheckPermission("iot:device:remove")
     @Log(title = "删除设备", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{deviceIds}")
-    @ApiOperation("批量删除设备")
+    @Operation(summary = "批量删除设备")
     public AjaxResult remove(@PathVariable Long[] deviceIds) throws SchedulerException {
         for (Long deviceId : deviceIds) {
             accessGuard.assertDeviceAccessible(deviceId);
@@ -261,16 +261,16 @@ public class DeviceController extends BaseController
     /**
      * 生成设备编号
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:edit')")
+    @SaCheckPermission("iot:device:edit")
     @GetMapping("/generator")
-    @ApiOperation("生成设备编号")
+    @Operation(summary = "生成设备编号")
     public AjaxResult generatorDeviceNum(Integer type){
         return AjaxResult.success("操作成功",deviceService.generationDeviceNum(type));
     }
 
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping("/gwDevCount")
-    @ApiOperation("子设备数量")
+    @Operation(summary = "子设备数量")
     public AjaxResult getGwDevCount(String gwDevCode){
         accessGuard.assertDeviceAccessibleBySerialNumber(gwDevCode);
         return AjaxResult.success(deviceService.getSubDeviceCount(gwDevCode));
@@ -281,9 +281,9 @@ public class DeviceController extends BaseController
      * @param deviceId 设备主键id
      * @return
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping("/getMqttConnectData")
-    @ApiOperation("获取设备MQTT连接参数")
+    @Operation(summary = "获取设备MQTT连接参数")
     public AjaxResult getMqttConnectData(@RequestParam Long deviceId){
         return AjaxResult.success(deviceService.getMqttConnectData(deviceId));
     }
@@ -291,9 +291,9 @@ public class DeviceController extends BaseController
     /**
      * 查询变量概况
      */
-    @PreAuthorize("@ss.hasPermi('iot:device:query')")
+    @SaCheckPermission("iot:device:query")
     @GetMapping("/listThingsModel")
-    @ApiOperation("查询变量概况")
+    @Operation(summary = "查询变量概况")
     public TableDataInfo listThingsModel(Integer pageNum, Integer pageSize, Long deviceId, String modelName, Integer type, Integer isMonitor, Integer isReadonly) {
         accessGuard.assertDeviceAccessible(deviceId);
         Device device = deviceService.selectDeviceByDeviceId(deviceId);

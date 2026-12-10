@@ -3,8 +3,6 @@ package com.fastbee.iot.domain;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fastbee.iot.model.ThingsModelItem.*;
 import com.fastbee.iot.model.ThingsModels.ThingsModelValueItemDto;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.lang3.builder.ToStringBuilder;
@@ -16,6 +14,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 设备日志对象 iot_device_log
@@ -24,7 +23,7 @@ import java.util.List;
  * @date 2022-01-13
  */
 @EqualsAndHashCode(callSuper = true)
-@ApiModel(value = "DeviceLog", description = "设备日志对象 iot_device_log")
+@Schema(name = "DeviceLog", description = "设备日志对象 iot_device_log")
 @Data
 public class DeviceLog extends BaseEntity
 {
@@ -34,88 +33,88 @@ public class DeviceLog extends BaseEntity
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private Date ts;
     /** 设备日志ID */
-    @ApiModelProperty("设备日志ID")
+    @Schema(description = "设备日志ID")
     private Long logId;
 
     /** 类型（1=属性上报，2=事件上报，3=调用功能，4=设备升级，5=设备上线，6=设备离线） */
-    @ApiModelProperty(value = "类型", notes = "1=属性上报，2=事件上报，3=调用功能，4=设备升级，5=设备上线，6=设备离线")
+    @Schema(description = "类型" + "；" + "1=属性上报，2=事件上报，3=调用功能，4=设备升级，5=设备上线，6=设备离线")
     @Excel(name = "类型", readConverterExp = "1=属性上报，2=事件上报，3=调用功能，4=设备升级，5=设备上线，6=设备离线")
     private Integer logType;
 
     /** 日志值 */
-    @ApiModelProperty("日志值")
+    @Schema(description = "日志值")
     @Excel(name = "日志值")
     private String logValue;
 
     /** 物模型名称 */
-    @ApiModelProperty("物模型名称")
+    @Schema(description = "物模型名称")
     @Excel(name = "物模型名称")
     private String modelName;
 
     /** 设备ID */
-    @ApiModelProperty("设备ID")
+    @Schema(description = "设备ID")
     @Excel(name = "设备ID")
     private Long deviceId;
 
     /** 设备名称 */
-    @ApiModelProperty("设备名称")
+    @Schema(description = "设备名称")
     @Excel(name = "设备名称")
     private String deviceName;
 
     /** 设备编号 */
-    @ApiModelProperty("设备编号")
+    @Schema(description = "设备编号")
     @Excel(name = "设备编号")
     private String serialNumber;
 
     /** 标识符 */
-    @ApiModelProperty("标识符")
+    @Schema(description = "标识符")
     @Excel(name = "标识符")
     private String identify;
 
     /** 是否监测数据（1=是，0=否） */
-    @ApiModelProperty("是否监测数据（1=是，0=否）")
+    @Schema(description = "是否监测数据（1=是，0=否）")
     @Excel(name = "是否监测数据", readConverterExp = "1=是，0=否")
     private Integer isMonitor;
 
     /** 模式 */
-    @ApiModelProperty(value = "模式", notes = "1=影子模式，2=在线模式,3=其他")
+    @Schema(description = "模式" + "；" + "1=影子模式，2=在线模式,3=其他")
     @Excel(name = "模式", readConverterExp = "1=影子模式，2=在线模式,3=其他")
     private Integer mode;
 
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     @Excel(name = "用户ID")
     private Long userId;
 
     /** 用户昵称 */
-    @ApiModelProperty("用户昵称")
+    @Schema(description = "用户昵称")
     @Excel(name = "用户昵称")
     private String userName;
 
     /** 租户ID */
-    @ApiModelProperty("租户ID")
+    @Schema(description = "租户ID")
     @Excel(name = "租户ID")
     private Long tenantId;
 
     /** 租户名称 */
-    @ApiModelProperty("租户名称")
+    @Schema(description = "租户名称")
     @Excel(name = "租户名称")
     private String tenantName;
 
     /** 查询用的开始时间 */
-    @ApiModelProperty("查询用的开始时间")
+    @Schema(description = "查询用的开始时间")
     private String beginTime;
 
     /** 查询用的结束时间 */
-    @ApiModelProperty("查询用的结束时间")
+    @Schema(description = "查询用的结束时间")
     private String endTime;
 
     /** 查询的总数 */
-    @ApiModelProperty("查询的总数")
+    @Schema(description = "查询的总数")
     private int total;
 
     /*消息ID，或消息流水号*/
-    @ApiModelProperty("消息ID，或消息流水号")
+    @Schema(description = "消息ID，或消息流水号")
     private String serNo;
 
     private String specs;
@@ -361,7 +360,7 @@ public class DeviceLog extends BaseEntity
             .toString();
     }
 
-    @ApiModel
+    @Schema
     public static class DataType{
         private String type;
         private String falseText;
@@ -455,7 +454,7 @@ public class DeviceLog extends BaseEntity
         }
     }
 
-    @ApiModel
+    @Schema
     public static class EnumItem
     {
         private String text;

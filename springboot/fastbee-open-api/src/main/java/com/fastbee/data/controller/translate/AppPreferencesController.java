@@ -11,13 +11,13 @@ import com.fastbee.framework.web.service.TokenService;
 import com.fastbee.system.domain.AppPreferences;
 import com.fastbee.system.domain.vo.AppPreferencesVO;
 import com.fastbee.system.service.IAppPreferencesService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.annotation.Resource;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletResponse;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 
 /**
@@ -26,7 +26,7 @@ import javax.servlet.http.HttpServletResponse;
  */
 @RestController
 @RequestMapping("/app/preferences")
-@Api(tags = "APP用户偏好设置")
+@Tag(name = "APP用户偏好设置")
 public class AppPreferencesController extends BaseController
 {
     @Resource
@@ -38,7 +38,7 @@ public class AppPreferencesController extends BaseController
     /**
      * 查询APP用户偏好设置列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:preferences:list')")
+    @SaCheckPermission("iot:preferences:list")
     @GetMapping("/list")
     public TableDataInfo list(AppPreferences appPreferences)
     {
@@ -49,7 +49,7 @@ public class AppPreferencesController extends BaseController
     /**
      * 导出APP用户偏好设置列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:preferences:export')")
+    @SaCheckPermission("iot:preferences:export")
     @PostMapping("/export")
     public void export(HttpServletResponse response, AppPreferences appPreferences)
     {
@@ -61,7 +61,7 @@ public class AppPreferencesController extends BaseController
     /**
      * 获取APP用户偏好设置详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:preferences:query')")
+    @SaCheckPermission("iot:preferences:query")
     @GetMapping(value = "/{userId}")
     public CommonResult getInfo(@PathVariable("userId") Long userId)
     {
@@ -74,9 +74,9 @@ public class AppPreferencesController extends BaseController
     /**
      * 新增APP用户偏好设置
      */
-    //@PreAuthorize("@ss.hasPermi('iot:preferences:add')")
+    //@SaCheckPermission("iot:preferences:add")
     @PostMapping("/addOrUpdate")
-    @ApiOperation("新增或者更新APP用户偏好设置")
+    @Operation(summary = "新增或者更新APP用户偏好设置")
     public CommonResult add(@RequestBody AppPreferences appPreferences)
     {
         LoginUser loginUser = getLoginUser();
@@ -88,7 +88,7 @@ public class AppPreferencesController extends BaseController
     /**
      * 修改APP用户偏好设置
      */
-    @PreAuthorize("@ss.hasPermi('iot:preferences:edit')")
+    @SaCheckPermission("iot:preferences:edit")
     @PutMapping
     public CommonResult edit(@RequestBody AppPreferences appPreferences)
     {
@@ -98,7 +98,7 @@ public class AppPreferencesController extends BaseController
     /**
      * 删除APP用户偏好设置
      */
-    @PreAuthorize("@ss.hasPermi('iot:preferences:remove')")
+    @SaCheckPermission("iot:preferences:remove")
 	@DeleteMapping("/{userIds}")
     public CommonResult remove(@PathVariable Long[] userIds)
     {

@@ -2,15 +2,12 @@ package com.fastbee.data.controller;
 
 import java.util.ArrayList;
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.common.core.domain.entity.SysRole;
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.iot.domain.ThingsModel;
 import com.fastbee.iot.domain.VarTemp;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +28,9 @@ import com.fastbee.common.core.page.TableDataInfo;
 import org.springframework.web.multipart.MultipartFile;
 
 import static com.fastbee.common.utils.SecurityUtils.getLoginUser;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 通用物模型Controller
@@ -40,7 +40,7 @@ import static com.fastbee.common.utils.SecurityUtils.getLoginUser;
  */
 @RestController
 @RequestMapping("/iot/template")
-@Api(tags = "通用物模型")
+@Tag(name = "通用物模型")
 public class ThingsModelTemplateController extends BaseController {
     @Autowired
     private IThingsModelTemplateService thingsModelTemplateService;
@@ -48,9 +48,9 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 查询通用物模型列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:list')")
+    @SaCheckPermission("iot:template:list")
     @GetMapping("/list")
-    @ApiOperation("通用物模型分页列表")
+    @Operation(summary = "通用物模型分页列表")
     public TableDataInfo list(ThingsModelTemplate thingsModelTemplate) {
         startPage();
         return getDataTable(thingsModelTemplateService.selectThingsModelTemplateList(thingsModelTemplate));
@@ -59,10 +59,10 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 导出通用物模型列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:export')")
+    @SaCheckPermission("iot:template:export")
     @Log(title = "通用物模型", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
-    @ApiOperation("导出通用物模型")
+    @Operation(summary = "导出通用物模型")
     public void export(HttpServletResponse response, ThingsModelTemplate thingsModelTemplate) {
         List<ThingsModelTemplate> list = thingsModelTemplateService.selectThingsModelTemplateList(thingsModelTemplate);
         ExcelUtil<ThingsModelTemplate> util = new ExcelUtil<ThingsModelTemplate>(ThingsModelTemplate.class);
@@ -72,9 +72,9 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 获取通用物模型详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:query')")
+    @SaCheckPermission("iot:template:query")
     @GetMapping(value = "/{templateId}")
-    @ApiOperation("获取通用物模型详情")
+    @Operation(summary = "获取通用物模型详情")
     public AjaxResult getInfo(@PathVariable("templateId") Long templateId) {
         return AjaxResult.success(thingsModelTemplateService.selectThingsModelTemplateByTemplateId(templateId));
     }
@@ -82,10 +82,10 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 新增通用物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:add')")
+    @SaCheckPermission("iot:template:add")
     @Log(title = "通用物模型", businessType = BusinessType.INSERT)
     @PostMapping
-    @ApiOperation("添加通用物模型")
+    @Operation(summary = "添加通用物模型")
     public AjaxResult add(@RequestBody ThingsModelTemplate thingsModelTemplate) {
         return toAjax(thingsModelTemplateService.insertThingsModelTemplate(thingsModelTemplate));
     }
@@ -93,10 +93,10 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 修改通用物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:edit')")
+    @SaCheckPermission("iot:template:edit")
     @Log(title = "通用物模型", businessType = BusinessType.UPDATE)
     @PutMapping
-    @ApiOperation("修改通用物模型")
+    @Operation(summary = "修改通用物模型")
     public AjaxResult edit(@RequestBody ThingsModelTemplate thingsModelTemplate) {
         return toAjax(thingsModelTemplateService.updateThingsModelTemplate(thingsModelTemplate));
     }
@@ -104,15 +104,15 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 删除通用物模型
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:remove')")
+    @SaCheckPermission("iot:template:remove")
     @Log(title = "通用物模型", businessType = BusinessType.DELETE)
     @DeleteMapping("/{templateIds}")
-    @ApiOperation("批量删除通用物模型")
+    @Operation(summary = "批量删除通用物模型")
     public AjaxResult remove(@PathVariable Long[] templateIds) {
         return toAjax(thingsModelTemplateService.deleteThingsModelTemplateByTemplateIds(templateIds));
     }
 
-    @ApiOperation(value = "物模型导入模板")
+    @Operation(summary = "物模型导入模板")
     @PostMapping("/temp")
     public void temp(HttpServletResponse response) {
         ExcelUtil<ThingsModelTemplate> excelUtil = new ExcelUtil<>(ThingsModelTemplate.class);
@@ -123,8 +123,8 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 导入采集点
      */
-    @PreAuthorize("@ss.hasPermi('iot:template:add')")
-    @ApiOperation(value = "采集点导入")
+    @SaCheckPermission("iot:template:add")
+    @Operation(summary = "采集点导入")
     @PostMapping(value = "/importData")
     public AjaxResult importData(MultipartFile file, String tempSlaveId) throws Exception {
         ExcelUtil<ThingsModelTemplate> excelUtil = new ExcelUtil<>(ThingsModelTemplate.class);
@@ -136,8 +136,8 @@ public class ThingsModelTemplateController extends BaseController {
     /**
      * 根据模板id查询采集点数据
      */
-    @ApiOperation("根据模板id查询采集点数据")
-    @PreAuthorize("@ss.hasPermi('iot:template:query')")
+    @Operation(summary = "根据模板id查询采集点数据")
+    @SaCheckPermission("iot:template:query")
     @GetMapping("/getPoints")
     public TableDataInfo getPoints(VarTemp varTemp) {
         startPage();

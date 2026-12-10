@@ -15,6 +15,13 @@
     </description>
 
     <dependencies>
+        <!-- 生产模板渲染及生成Java的纯进程内回归。版本沿用根POM管理。 -->
+        <dependency>
+            <groupId>junit</groupId>
+            <artifactId>junit</artifactId>
+            <scope>test</scope>
+        </dependency>
+
 
         <!--velocity代码生成使用模板 -->
         <dependency>

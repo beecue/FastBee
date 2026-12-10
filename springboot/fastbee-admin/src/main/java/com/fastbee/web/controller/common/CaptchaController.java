@@ -3,12 +3,10 @@ package com.fastbee.web.controller.common;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import javax.imageio.ImageIO;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.FastByteArrayOutputStream;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,13 +20,15 @@ import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.utils.sign.Base64;
 import com.fastbee.common.utils.uuid.IdUtils;
 import com.fastbee.system.service.ISysConfigService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 验证码操作处理
  * 
  * @author ruoyi
  */
-@Api(tags = "验证码操作")
+@Tag(name = "验证码操作")
 @RestController
 public class CaptchaController
 {
@@ -46,7 +46,7 @@ public class CaptchaController
     /**
      * 生成验证码
      */
-    @ApiOperation("获取验证码")
+    @Operation(summary = "获取验证码")
     @GetMapping("/captchaImage")
     public AjaxResult getCode(HttpServletResponse response) throws IOException
     {

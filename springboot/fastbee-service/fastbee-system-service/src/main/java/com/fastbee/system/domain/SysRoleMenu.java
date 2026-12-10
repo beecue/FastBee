@@ -1,24 +1,23 @@
 package com.fastbee.system.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 角色和菜单关联 sys_role_menu
  * 
  * @author ruoyi
  */
-@ApiModel(value = "SysRoleMenu", description = "角色和菜单关联 sys_role_menu")
+@Schema(name = "SysRoleMenu", description = "角色和菜单关联 sys_role_menu")
 public class SysRoleMenu
 {
     /** 角色ID */
-    @ApiModelProperty("角色ID")
+    @Schema(description = "角色ID")
     private Long roleId;
     
     /** 菜单ID */
-    @ApiModelProperty("菜单ID")
+    @Schema(description = "菜单ID")
     private Long menuId;
 
     public Long getRoleId()

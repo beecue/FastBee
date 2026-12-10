@@ -18,8 +18,6 @@ import com.fastbee.framework.web.service.TokenService;
 import com.fastbee.iot.domain.UserSocialProfile;
 import com.fastbee.iot.service.IUserSocialProfileService;
 import com.fastbee.system.service.ISysUserService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,13 +30,15 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.Map;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 个人信息 业务处理
  *
  * @author ruoyi
  */
-@Api(tags = "个人中心")
+@Tag(name = "个人中心")
 @RestController
 @RequestMapping("/system/user/profile")
 public class SysProfileController extends BaseController
@@ -55,7 +55,7 @@ public class SysProfileController extends BaseController
     /**
      * 个人信息
      */
-    @ApiOperation("获取个人信息")
+    @Operation(summary = "获取个人信息")
     @GetMapping
     public AjaxResult profile()
     {
@@ -74,7 +74,7 @@ public class SysProfileController extends BaseController
     /**
      * 修改用户
      */
-    @ApiOperation("修改个人信息")
+    @Operation(summary = "修改个人信息")
     @Log(title = "个人信息", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult updateProfile(@RequestBody SysUser user)
@@ -105,7 +105,7 @@ public class SysProfileController extends BaseController
     /**
      * 重置密码
      */
-    @ApiOperation("重置密码")
+    @Operation(summary = "重置密码")
     @Log(title = "个人信息", businessType = BusinessType.UPDATE)
     @PutMapping("/updatePwd")
     public AjaxResult updatePwd(@RequestBody Map<String, String> params)
@@ -150,7 +150,7 @@ public class SysProfileController extends BaseController
     /**
      * 头像上传
      */
-    @ApiOperation("头像上传")
+    @Operation(summary = "头像上传")
     @Log(title = "用户头像", businessType = BusinessType.UPDATE)
     @PostMapping("/avatar")
     public AjaxResult avatar(@RequestParam("avatarfile") MultipartFile file) throws Exception

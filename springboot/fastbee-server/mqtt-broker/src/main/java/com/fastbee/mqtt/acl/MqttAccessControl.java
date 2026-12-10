@@ -13,7 +13,7 @@ import com.fastbee.iot.mapper.DeviceUserMapper;
 import com.fastbee.mqtt.auth.AuthService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
 import java.util.*;
 import java.util.stream.Collectors;
 

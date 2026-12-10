@@ -11,14 +11,15 @@ import com.fastbee.iot.domain.Product;
 import com.fastbee.iot.model.ChangeProductStatusModel;
 import com.fastbee.iot.model.IdAndName;
 import com.fastbee.iot.service.IProductService;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.annotation.SaMode;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 产品Controller
@@ -26,7 +27,7 @@ import java.util.List;
  * @author kerwincui
  * @date 2021-12-16
  */
-@Api(tags = "产品管理")
+@Tag(name = "产品管理")
 @RestController
 @RequestMapping("/iot/product")
 public class ProductController extends BaseController
@@ -40,18 +41,18 @@ public class ProductController extends BaseController
     /**
      * 查询产品列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:list')")
+    @SaCheckPermission("iot:product:list")
     @GetMapping("/list")
-    @ApiOperation("产品分页列表")
+    @Operation(summary = "产品分页列表")
     public TableDataInfo list(Product product)
     {
         startPage();
         return getDataTable(productService.selectProductList(product));
     }
 
-    @PreAuthorize("@ss.hasAnyPermi('iot:product:list,iot:device:add,iot:device:edit,iot:script:add,iot:script:edit,iot:video:add,iot:video:edit')")
+    @SaCheckPermission(value = {"iot:product:list", "iot:device:add", "iot:device:edit", "iot:script:add", "iot:script:edit", "iot:video:add", "iot:video:edit"}, mode = SaMode.OR)
     @GetMapping("/options")
-    @ApiOperation("查询业务可选产品")
+    @Operation(summary = "查询业务可选产品")
     public TableDataInfo options(Product product)
     {
         startPage();
@@ -61,9 +62,9 @@ public class ProductController extends BaseController
     /**
      * 查询产品简短列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:list')")
+    @SaCheckPermission("iot:product:list")
     @GetMapping("/shortList")
-    @ApiOperation("产品简短列表")
+    @Operation(summary = "产品简短列表")
     public AjaxResult shortList(Product product)
     {
 
@@ -74,10 +75,10 @@ public class ProductController extends BaseController
     /**
      * 导出产品列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:export')")
+    @SaCheckPermission("iot:product:export")
     @Log(title = "产品", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
-    @ApiOperation("导出产品")
+    @Operation(summary = "导出产品")
     public void export(HttpServletResponse response, Product product)
     {
         List<Product> list = productService.selectProductList(product);
@@ -88,9 +89,9 @@ public class ProductController extends BaseController
     /**
      * 获取产品详细信息
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:query')")
+    @SaCheckPermission("iot:product:query")
     @GetMapping(value = "/{productId}")
-    @ApiOperation("获取产品详情")
+    @Operation(summary = "获取产品详情")
     public AjaxResult getInfo(@PathVariable("productId") Long productId)
     {
         Product product = productService.selectProductByProductId(productId);
@@ -101,11 +102,11 @@ public class ProductController extends BaseController
     /**
      * 新增产品
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:add')")
+    @SaCheckPermission("iot:product:add")
     @Log(title = "添加产品", businessType = BusinessType.INSERT, isSaveResponseData = false,
             excludeParamNames = {"mqttAccount", "mqttPassword", "mqttSecret"})
     @PostMapping
-    @ApiOperation("添加产品")
+    @Operation(summary = "添加产品")
     public AjaxResult add(@RequestBody Product product)
     {
         return AjaxResult.success(productService.insertProduct(product));
@@ -114,11 +115,11 @@ public class ProductController extends BaseController
     /**
      * 修改产品
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:edit')")
+    @SaCheckPermission("iot:product:edit")
     @Log(title = "修改产品", businessType = BusinessType.UPDATE,
             excludeParamNames = {"mqttAccount", "mqttPassword", "mqttSecret"})
     @PutMapping
-    @ApiOperation("修改产品")
+    @Operation(summary = "修改产品")
     public AjaxResult edit(@RequestBody Product product)
     {
         accessGuard.assertProductAccessible(product.getProductId());
@@ -128,9 +129,9 @@ public class ProductController extends BaseController
     /**
      * 获取产品下面的设备数量
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:query')")
+    @SaCheckPermission("iot:product:query")
     @GetMapping("/deviceCount/{productId}")
-    @ApiOperation("获取产品下面的设备数量")
+    @Operation(summary = "获取产品下面的设备数量")
     public AjaxResult deviceCount(@PathVariable Long productId)
     {
         accessGuard.assertProductAccessible(productId);
@@ -140,10 +141,10 @@ public class ProductController extends BaseController
     /**
      * 发布产品
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:add')")
+    @SaCheckPermission("iot:product:add")
     @Log(title = "更新产品状态", businessType = BusinessType.UPDATE)
     @PutMapping("/status")
-    @ApiOperation("更新产品状态")
+    @Operation(summary = "更新产品状态")
     public AjaxResult changeProductStatus(@RequestBody ChangeProductStatusModel model)
     {
         accessGuard.assertProductAccessible(model.getProductId());
@@ -153,10 +154,10 @@ public class ProductController extends BaseController
     /**
      * 删除产品
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:remove')")
+    @SaCheckPermission("iot:product:remove")
     @Log(title = "产品", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{productIds}")
-    @ApiOperation("批量删除产品")
+    @Operation(summary = "批量删除产品")
     public AjaxResult remove(@PathVariable Long[] productIds)
     {
         for (Long productId : productIds) {
@@ -169,9 +170,9 @@ public class ProductController extends BaseController
     /**
      * 查询采集点模板关联的所有产品
      */
-    @PreAuthorize("@ss.hasPermi('iot:product:list')")
+    @SaCheckPermission("iot:product:list")
     @GetMapping("/queryByTemplateId")
-    @ApiOperation("查询采集点模板id关联的所有产品")
+    @Operation(summary = "查询采集点模板id关联的所有产品")
     public AjaxResult queryByTemplateId(@RequestParam Long templateId){
         return AjaxResult.success(productService.selectByTempleId(templateId));
     }

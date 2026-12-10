@@ -2,86 +2,85 @@ package com.fastbee.iot.domain;
 
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * @author gsb
  * @date 2023/3/28 16:25
  */
-@ApiModel(value = "EventLog", description = "事件日志对象 iot_event_log")
+@Schema(name = "EventLog", description = "事件日志对象 iot_event_log")
 public class EventLog extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
 
     /** 设备日志ID */
-    @ApiModelProperty("设备日志ID")
+    @Schema(description = "设备日志ID")
     private Long logId;
 
     /** 标识符 */
-    @ApiModelProperty("标识符")
+    @Schema(description = "标识符")
     @Excel(name = "标识符")
     private String identify;
 
     /** 物模型名称 */
-    @ApiModelProperty("物模型名称")
+    @Schema(description = "物模型名称")
     @Excel(name = "物模型名称")
     private String modelName;
 
     /** 类型（3=事件上报，5=设备上线，6=设备离线） */
-    @ApiModelProperty(value = "类型", notes = "3==事件上报，5=设备上线，6=设备离线")
+    @Schema(description = "类型" + "；" + "3==事件上报，5=设备上线，6=设备离线")
     @Excel(name = "类型", readConverterExp = "3==事件上报，5=设备上线，6=设备离线")
     private Integer logType;
 
     /** 日志值 */
-    @ApiModelProperty("日志值")
+    @Schema(description = "日志值")
     @Excel(name = "日志值")
     private String logValue;
 
     /** 设备ID */
-    @ApiModelProperty("设备ID")
+    @Schema(description = "设备ID")
     @Excel(name = "设备ID")
     private Long deviceId;
 
     /** 设备名称 */
-    @ApiModelProperty("设备名称")
+    @Schema(description = "设备名称")
     @Excel(name = "设备名称")
     private String deviceName;
 
     /** 设备编号 */
-    @ApiModelProperty("设备编号")
+    @Schema(description = "设备编号")
     @Excel(name = "设备编号")
     private String serialNumber;
 
     /** 是否监测数据（1=是，0=否） */
-    @ApiModelProperty(value = "是否监测数据", notes = "（1=是，0=否）")
+    @Schema(description = "是否监测数据" + "；" + "（1=是，0=否）")
     @Excel(name = "是否监测数据", readConverterExp = "1==是，0=否")
     private Integer isMonitor;
 
     /** 模式(1=影子模式，2=在线模式，3=其他) */
-    @ApiModelProperty(value = "模式", notes = "(1=影子模式，2=在线模式，3=其他)")
+    @Schema(description = "模式" + "；" + "(1=影子模式，2=在线模式，3=其他)")
     @Excel(name = "模式(1=影子模式，2=在线模式，3=其他)")
     private Integer mode;
 
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     @Excel(name = "用户ID")
     private Long userId;
 
     /** 用户昵称 */
-    @ApiModelProperty("用户昵称")
+    @Schema(description = "用户昵称")
     @Excel(name = "用户昵称")
     private String userName;
 
     /** 租户ID */
-    @ApiModelProperty("租户ID")
+    @Schema(description = "租户ID")
     @Excel(name = "租户ID")
     private Long tenantId;
 
     /** 租户名称 */
-    @ApiModelProperty("租户名称")
+    @Schema(description = "租户名称")
     @Excel(name = "租户名称")
     private String tenantName;
 

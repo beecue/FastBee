@@ -1,8 +1,6 @@
 package com.fastbee.web.controller.system;
 
 import com.fastbee.common.utils.MessageUtils;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -14,14 +12,16 @@ import com.fastbee.common.utils.StringUtils;
 import com.fastbee.framework.web.service.SysRegisterService;
 import com.fastbee.system.service.ISysConfigService;
 
-import javax.annotation.Resource;
+import jakarta.annotation.Resource;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 注册验证
  * 
  * @author ruoyi
  */
-@Api(tags = "注册账号")
+@Tag(name = "注册账号")
 @RestController
 public class SysRegisterController extends BaseController
 {
@@ -31,7 +31,7 @@ public class SysRegisterController extends BaseController
     @Resource
     private ISysConfigService configService;
 
-    @ApiOperation("注册账号")
+    @Operation(summary = "注册账号")
     @PostMapping("/register")
     public AjaxResult register(@RequestBody RegisterBody user)
     {

@@ -1,24 +1,23 @@
 package com.fastbee.system.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 用户和岗位关联 sys_user_post
  * 
  * @author ruoyi
  */
-@ApiModel(value = "SysUserPost", description = "用户和岗位关联 sys_user_post")
+@Schema(name = "SysUserPost", description = "用户和岗位关联 sys_user_post")
 public class SysUserPost
 {
     /** 用户ID */
-    @ApiModelProperty("用户ID")
+    @Schema(description = "用户ID")
     private Long userId;
     
     /** 岗位ID */
-    @ApiModelProperty("岗位ID")
+    @Schema(description = "岗位ID")
     private Long postId;
 
     public Long getUserId()

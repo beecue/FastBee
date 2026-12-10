@@ -13,13 +13,13 @@ public class PageParam implements Serializable {
     private static final Integer PAGE_NO = 1;
     private static final Integer PAGE_SIZE = 10;
 
-    @NotNull(message = "页码不能为空")
-    @Min(value = 1, message = "页码最小值为 1")
+    @NotNull(message = "{validation.page.number.required}")
+    @Min(value = 1, message = "{validation.page.number.min}")
     private Integer pageNo = PAGE_NO;
 
-    @NotNull(message = "每页条数不能为空")
-    @Min(value = 1, message = "每页条数最小值为 1")
-    @Max(value = 100, message = "每页条数最大值为 100")
+    @NotNull(message = "{validation.page.size.required}")
+    @Min(value = 1, message = "{validation.page.size.min}")
+    @Max(value = 100, message = "{validation.page.size.max}")
     private Integer pageSize = PAGE_SIZE;
 
 }

@@ -2,15 +2,12 @@ package com.fastbee.data.controller;
 
 import java.util.ArrayList;
 import java.util.List;
-import javax.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.common.core.domain.entity.SysRole;
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.common.core.page.TableDataInfo;
 import com.fastbee.iot.model.IdAndName;
-import io.swagger.annotations.Api;
-import io.swagger.annotations.ApiOperation;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,6 +24,9 @@ import com.fastbee.common.enums.BusinessType;
 import com.fastbee.iot.domain.Category;
 import com.fastbee.iot.service.ICategoryService;
 import com.fastbee.common.utils.poi.ExcelUtil;
+import cn.dev33.satoken.annotation.SaCheckPermission;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 
 /**
  * 产品分类Controller
@@ -34,7 +34,7 @@ import com.fastbee.common.utils.poi.ExcelUtil;
  * @author kerwincui
  * @date 2021-12-16
  */
-@Api(tags = "产品分类")
+@Tag(name = "产品分类")
 @RestController
 @RequestMapping("/iot/category")
 public class CategoryController extends BaseController
@@ -45,9 +45,9 @@ public class CategoryController extends BaseController
     /**
      * 查询产品分类列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:list')")
+    @SaCheckPermission("iot:category:list")
     @GetMapping("/list")
-    @ApiOperation("分类分页列表")
+    @Operation(summary = "分类分页列表")
     public TableDataInfo list(Category category)
     {
         startPage();
@@ -57,9 +57,9 @@ public class CategoryController extends BaseController
     /**
      * 查询产品简短分类列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:list')")
+    @SaCheckPermission("iot:category:list")
     @GetMapping("/shortlist")
-    @ApiOperation("分类简短列表")
+    @Operation(summary = "分类简短列表")
     public AjaxResult shortlist()
     {
         return AjaxResult.success(categoryService.selectCategoryShortList());
@@ -68,10 +68,10 @@ public class CategoryController extends BaseController
     /**
      * 导出产品分类列表
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:export')")
+    @SaCheckPermission("iot:category:export")
     @Log(title = "产品分类", businessType = BusinessType.EXPORT)
     @PostMapping("/export")
-    @ApiOperation("导出分类")
+    @Operation(summary = "导出分类")
     public void export(HttpServletResponse response, Category category)
     {
         List<Category> list = categoryService.selectCategoryList(category);
@@ -82,8 +82,8 @@ public class CategoryController extends BaseController
     /**
      * 获取产品分类详细信息
      */
-    @ApiOperation("获取分类详情")
-    @PreAuthorize("@ss.hasPermi('iot:category:query')")
+    @Operation(summary = "获取分类详情")
+    @SaCheckPermission("iot:category:query")
     @GetMapping(value = "/{categoryId}")
     public AjaxResult getInfo(@PathVariable("categoryId") Long categoryId)
     {
@@ -93,10 +93,10 @@ public class CategoryController extends BaseController
     /**
      * 新增产品分类
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:add')")
+    @SaCheckPermission("iot:category:add")
     @Log(title = "产品分类", businessType = BusinessType.INSERT)
     @PostMapping
-    @ApiOperation("添加分类")
+    @Operation(summary = "添加分类")
     public AjaxResult add(@RequestBody Category category)
     {
         return toAjax(categoryService.insertCategory(category));
@@ -105,10 +105,10 @@ public class CategoryController extends BaseController
     /**
      * 修改产品分类
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:edit')")
+    @SaCheckPermission("iot:category:edit")
     @Log(title = "产品分类", businessType = BusinessType.UPDATE)
     @PutMapping
-    @ApiOperation("修改分类")
+    @Operation(summary = "修改分类")
     public AjaxResult edit(@RequestBody Category category)
     {
         return toAjax(categoryService.updateCategory(category));
@@ -117,10 +117,10 @@ public class CategoryController extends BaseController
     /**
      * 删除产品分类
      */
-    @PreAuthorize("@ss.hasPermi('iot:category:remove')")
+    @SaCheckPermission("iot:category:remove")
     @Log(title = "产品分类", businessType = BusinessType.DELETE)
 	@DeleteMapping("/{categoryIds}")
-    @ApiOperation("批量删除分类")
+    @Operation(summary = "批量删除分类")
     public AjaxResult remove(@PathVariable Long[] categoryIds)
     {
         return categoryService.deleteCategoryByCategoryIds(categoryIds);

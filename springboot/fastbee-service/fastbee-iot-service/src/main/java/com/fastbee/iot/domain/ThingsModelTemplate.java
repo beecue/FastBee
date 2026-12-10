@@ -1,11 +1,10 @@
 package com.fastbee.iot.domain;
 
-import io.swagger.annotations.ApiModel;
-import io.swagger.annotations.ApiModelProperty;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
 import com.fastbee.common.core.domain.BaseEntity;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 /**
  * 通用物模型对象 iot_things_model_template
@@ -13,132 +12,132 @@ import com.fastbee.common.core.domain.BaseEntity;
  * @author kerwincui
  * @date 2023-01-15
  */
-@ApiModel(value = "ThingsModelTemplate", description = "通用物模型对象 iot_things_model_template")
+@Schema(name = "ThingsModelTemplate", description = "通用物模型对象 iot_things_model_template")
 public class ThingsModelTemplate extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
     /** 物模型ID */
-    @ApiModelProperty("物模型ID")
+    @Schema(description = "物模型ID")
     private Long templateId;
 
     /** 物模型名称 */
-    @ApiModelProperty("物模型名称")
+    @Schema(description = "物模型名称")
     @Excel(name = "物模型名称" ,prompt = "必填")
     private String templateName;
 
     /** 租户ID */
-    @ApiModelProperty("租户ID")
+    @Schema(description = "租户ID")
     private Long tenantId;
 
     /** 租户名称 */
-    @ApiModelProperty("租户名称")
+    @Schema(description = "租户名称")
     private String tenantName;
 
     /** 标识符，产品下唯一 */
-    @ApiModelProperty("标识符，产品下唯一")
+    @Schema(description = "标识符，产品下唯一")
     @Excel(name = "标识符",prompt = "modbus不填,默认为寄存器地址")
     private String identifier;
 
     /** 模型类别（1-属性，2-功能，3-事件） */
-    @ApiModelProperty(value = "模型类别", notes = "（1-属性，2-功能，3-事件）")
+    @Schema(description = "模型类别" + "；" + "（1-属性，2-功能，3-事件）")
     @Excel(name = "模型类别", readConverterExp = "1=属性,2=功能,3=事件",prompt ="1=属性，2-功能，3-事件")
     private Integer type;
 
     /** 从机id */
-    @ApiModelProperty("从机id")
+    @Schema(description = "从机id")
     private String tempSlaveId;
 
     /** 寄存器地址 */
-    @ApiModelProperty("寄存器地址")
+    @Schema(description = "寄存器地址")
     @Excel(name = "寄存器地址" , prompt = "可填写10进制或16进制,16带H,例如:0020H")
     private String regStr;
 
     /** 计算公式 */
-    @ApiModelProperty("计算公式")
+    @Schema(description = "计算公式")
     @Excel(name = "计算公式",prompt = "选填,例如:%s*10,%s是占位符")
     private String formula;
 
     /** 数据定义 */
     //@Excel(name = "数据定义")
-    @ApiModelProperty("数据定义")
+    @Schema(description = "数据定义")
     private String specs;
 
     /** 是否系统通用（0-否，1-是） */
-    @ApiModelProperty("是否系统通用（0-否，1-是）")
+    @Schema(description = "是否系统通用（0-否，1-是）")
     private Integer isSys;
 
     /** 控制公式 */
-    @ApiModelProperty("控制公式")
+    @Schema(description = "控制公式")
     @Excel(name = "控制公式",prompt = "选填,例如:%s*10,%s是占位符")
     private String reverseFormula;
 
     /** 寄存器地址值 */
-    @ApiModelProperty("寄存器地址值")
+    @Schema(description = "寄存器地址值")
     private Integer regAddr;
 
 
 
     /** 是否图表显示（0-否，1-是） */
-    @ApiModelProperty("是否图表显示（0-否，1-是）")
+    @Schema(description = "是否图表显示（0-否，1-是）")
     @Excel(name = "是否图表显示", readConverterExp = "0=否，1=是")
     private Integer isChart;
 
     /** 是否历史存储（0-否，1-是） */
-    @ApiModelProperty("是否历史存储（0-否，1-是）")
+    @Schema(description = "是否历史存储（0-否，1-是）")
     @Excel(name = "是否历史存储", readConverterExp = "0=否，1=是")
     private Integer isHistory;
 
     /** 是否实时监测（0-否，1-是） */
-    @ApiModelProperty("是否实时监测（0-否，1-是）")
+    @Schema(description = "是否实时监测（0-否，1-是）")
     @Excel(name = "是否实时监测", readConverterExp = "0=否，1=是")
     private Integer isMonitor;
 
     /** 是否分享设备权限（0-否，1-是） */
-    @ApiModelProperty(value = "是否分享设备权限", notes = "（0-否，1-是） ")
+    @Schema(description = "是否分享设备权限" + "；" + "（0-否，1-是） ")
     @Excel(name = "是否分享设备权限", readConverterExp = "0=否,1=是")
     private Integer isSharePerm;
 
     /** 删除标志（0代表存在 2代表删除） */
-    @ApiModelProperty("删除标志（0代表存在 2代表删除）")
+    @Schema(description = "删除标志（0代表存在 2代表删除）")
     private String delFlag;
 
     @Excel(name = "单位")
     private String unit;
 
     /** 数值类型 1.数值 2.选项 */
-    @ApiModelProperty("数值类型 1.数值 2.选项")
+    @Schema(description = "数值类型 1.数值 2.选项")
     @Excel(name = "解析类型" ,prompt = "解析类型 INT,INT16,UINT16")
     private String valueType;
 
     /** 数据类型（integer、decimal、string、bool、array、enum） */
-    @ApiModelProperty(value = "数据类型", notes = "（integer、decimal、string、bool、array、enum）")
+    @Schema(description = "数据类型" + "；" + "（integer、decimal、string、bool、array、enum）")
     @Excel(name = "数据类型", prompt = "integer、decimal、string、bool、array、enum")
     private String datatype;
 
-    @ApiModelProperty("有效值范围")
+    @Schema(description = "有效值范围")
     @Excel(name = "有效值范围")
     private String limitValue;
 
     /** 位定义选项 */
-    @ApiModelProperty("位定义选项")
+    @Schema(description = "位定义选项")
     @Excel(name = "位定义选项")
     private String bitOption;
 
     /** 是否只读数据(0-否，1-是) */
-    @ApiModelProperty("是否只读数据(0-否，1-是)")
+    @Schema(description = "是否只读数据(0-否，1-是)")
     @Excel(name = "是否只读", readConverterExp = "0=否,1=是",prompt = "0=否,1=是")
     private Integer isReadonly;
 
-    @ApiModelProperty("是否是计算参数,默认否")
+    @Schema(description = "是否是计算参数,默认否")
     @Excel(name = "是否是计算参数,默认否",readConverterExp = "0=否,1=是")
     private Integer isParams;
 
-    @ApiModelProperty("读取寄存器个数")
+    @Schema(description = "读取寄存器个数")
     @Excel(name ="读取寄存器个数")
     private Integer quantity;
 
-    @ApiModelProperty("解析类型")
+    @Schema(description = "解析类型")
     @Excel(name = "解析类型")
     private String parseType;
 

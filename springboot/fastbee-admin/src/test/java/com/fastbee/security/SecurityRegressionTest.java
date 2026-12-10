@@ -6,7 +6,7 @@ import com.fastbee.common.core.domain.entity.*;
 import com.fastbee.common.core.domain.model.*;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.utils.*;
-import com.fastbee.framework.security.filter.JwtAuthenticationTokenFilter;
+import com.fastbee.framework.security.filter.SessionAuthenticationFilter;
 import com.fastbee.framework.web.service.TokenService;
 import com.fastbee.iot.domain.Device;
 import com.fastbee.iot.domain.DeviceUser;
@@ -26,11 +26,9 @@ import com.fastbee.web.controller.system.SysProfileController;
 import com.yomahub.liteflow.script.ScriptExecutorFactory;
 import org.junit.*;
 import org.mockito.ArgumentCaptor;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.support.*;
-import javax.servlet.*;
-import javax.servlet.http.*;
+import jakarta.servlet.*;
+import jakarta.servlet.http.*;
 import java.io.*;
 import java.lang.reflect.Field;
 import java.util.*;
@@ -55,11 +53,13 @@ public class SecurityRegressionTest {
     public static class LocalFixtureNode extends com.yomahub.liteflow.core.NodeComponent {
         @Override public void process() { }
     }
+    private TestMessages testMessages;
     private LoginUser login;
     private SysUser user;
     private RedisCache redis;
     private ISysUserService users;
     private AuthService auth;
+    private TokenService mqttTokens;
     private MqttClientPrincipal principal;
     private MqttAccessControl acl;
     private DeviceMapper devices;
@@ -74,12 +74,13 @@ public class SecurityRegressionTest {
         throw new NoSuchFieldException(name);
     }
     @Before public void setup() throws Exception {
+        testMessages=new TestMessages();
         user = new SysUser(); user.setUserId(42L); user.setUserName("owner"); user.setStatus("0"); user.setDelFlag("0"); user.setPassword(HASH); user.setRoles(new ArrayList<>());
         login = new LoginUser(42L,1L,user,new HashSet<>()); login.setToken("security-test-session"); login.setNeedChangePwd(false);
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(login,null,Collections.emptyList()));
+        TestSaToken.bind(login);
         redis=mock(RedisCache.class); users=mock(ISysUserService.class); auth=new AuthService();
-        field(auth,"redisCache",redis); field(auth,"userService",users);
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(login);
+        mqttTokens=mock(TokenService.class); field(auth,"tokenService",mqttTokens); field(auth,"userService",users);
+        when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(login);
         when(users.selectUserById(42L)).thenReturn(user);
         principal=MqttClientPrincipal.ofWeb("web-security-test",42L,false); principal.setSessionId(login.getToken());
         devices=mock(DeviceMapper.class); shares=mock(DeviceUserMapper.class); acl=new MqttAccessControl();
@@ -87,8 +88,9 @@ public class SecurityRegressionTest {
         device=new Device(); device.setDeviceId(9L); device.setProductId(41L); device.setUserId(42L); device.setTenantId(99L);
         when(devices.selectDeviceBySerialNumber("device")).thenReturn(device);
     }
-    @After public void cleanup() {
-        SecurityContextHolder.clearContext();
+    @After public void cleanup() throws Exception {
+        testMessages.close();
+        TestSaToken.clear();
         if(TransactionSynchronizationManager.isSynchronizationActive()) TransactionSynchronizationManager.clearSynchronization();
         ScriptExecutorFactory.loadInstance().getScriptExecutor("groovy").cleanCache();
     }
@@ -134,10 +136,11 @@ public class SecurityRegressionTest {
         user.setUserName("fastbee"); user.setPassword(SecurityUtils.encryptPassword("123456")); login.setNeedChangePwd(true);
         assertTrue(acl.canPublish(principal,"/41/device/monitor/get","{}"));
         device.setUserId(77L); assertFalse(acl.canSubscribe(principal,"/41/device/#"));
-        device.setUserId(42L); when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(null);
+        device.setUserId(42L); when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(null);
         assertFalse(acl.canPublish(principal,"/41/device/monitor/get","{}"));
     }
-    private static class Filter extends JwtAuthenticationTokenFilter {
+    private static class Filter extends SessionAuthenticationFilter {
+        Filter() { super(mock(TokenService.class), com.fastbee.framework.config.properties.PermitAllUrlProperties::new); }
         void invoke(HttpServletRequest request,HttpServletResponse response,FilterChain chain) throws Exception { super.doFilterInternal(request,response,chain); }
     }
     @Test public void mandatoryChangeBlocksBackendEvenWithClientFlagRemoved() throws Exception {
@@ -182,9 +185,9 @@ public class SecurityRegressionTest {
     }
     @Test public void mqttRevocationStatusAndDefaultPasswordsApplyToExistingConnections() {
         assertTrue(acl.canPublish(principal,"/41/device/monitor/get"));
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(null);
+        when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(null);
         assertFalse(acl.canPublish(principal,"/41/device/monitor/get")); assertFalse(acl.canSubscribe(principal,"/41/device/#"));
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(login); user.setStatus("1");
+        when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(login); user.setStatus("1");
         assertFalse(acl.canPublish(principal,"/41/device/monitor/get"));
         user.setStatus("0"); login.setNeedChangePwd(true); assertFalse(acl.canSubscribe(principal,"/41/device/#"));
         assertFalse(acl.canPublish(null,"/41/device/property/post"));
@@ -370,13 +373,11 @@ public class SecurityRegressionTest {
         assertEquals(1,context.getSceneThingsModelItems().size());
     }
     @Test public void mqttAuthenticationBindsAndRevokesServerSession() throws Exception {
-        String secret="local-security-regression-signing-key-only"; field(auth,"secret",secret);
-        String jwt=io.jsonwebtoken.Jwts.builder().claim(com.fastbee.common.constant.Constants.LOGIN_USER_KEY,login.getToken())
-                .signWith(io.jsonwebtoken.SignatureAlgorithm.HS512,secret).compact();
+        String jwt=login.getToken();
         MqttClientPrincipal authenticated=auth.authenticate("web-test","owner",jwt);
         assertNotNull(authenticated); assertEquals(login.getToken(),authenticated.getSessionId());
         login.setNeedChangePwd(true); assertNull(auth.authenticate("web-test","owner",jwt));
-        login.setNeedChangePwd(false); when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(null);
+        login.setNeedChangePwd(false); when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(null);
         assertNull(auth.authenticate("web-test","owner",jwt));
     }
     @Test public void simulatedMqttPublishCannotBypassAcl() throws Exception {
@@ -408,7 +409,7 @@ public class SecurityRegressionTest {
         org.springframework.beans.factory.support.DefaultListableBeanFactory factory=new org.springframework.beans.factory.support.DefaultListableBeanFactory(); factory.registerSingleton("acl",acl);
         new com.fastbee.common.utils.spring.SpringUtils().postProcessBeanFactory(factory);
         io.netty.channel.ChannelHandlerContext context=mock(io.netty.channel.ChannelHandlerContext.class); com.fastbee.base.session.Session session=new com.fastbee.base.session.Session(); session.setPrincipal(principal); session.setHandlerContext(context);
-        when(redis.getCacheObject(CacheConstants.LOGIN_TOKEN_KEY+login.getToken())).thenReturn(null);
+        when(mqttTokens.getLoginUserByToken(login.getToken())).thenReturn(null);
         io.netty.handler.codec.mqtt.MqttPublishMessage message=io.netty.handler.codec.mqtt.MqttMessageBuilders.publish().topicName("/41/device/property/post").qos(io.netty.handler.codec.mqtt.MqttQoS.AT_MOST_ONCE).payload(io.netty.buffer.Unpooled.wrappedBuffer(new byte[]{123,125})).build();
         try { com.fastbee.mqtt.manager.ResponseManager.publishClients(message,session); verify(context).close(); verify(context,never()).writeAndFlush(any()); } finally { message.release(); }
     }

@@ -2,7 +2,7 @@ package com.fastbee.ruleEngine.security;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import javax.annotation.PostConstruct;
+import jakarta.annotation.PostConstruct;
 import java.util.function.Supplier;
 
 /** Compatibility facade. The mandatory compiler and per-invocation interceptor enforce security. */
