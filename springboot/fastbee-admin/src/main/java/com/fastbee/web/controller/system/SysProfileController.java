@@ -115,14 +115,14 @@ public class SysProfileController extends BaseController
         if (newPassword == null || newPassword.length() < com.fastbee.common.constant.UserConstants.PASSWORD_MIN_LENGTH
                 || newPassword.length() > com.fastbee.common.constant.UserConstants.PASSWORD_MAX_LENGTH
                 || com.fastbee.common.utils.PasswordPolicy.isDefault(newPassword)) {
-            return error("请输入符合长度要求且不是出厂默认值的新密码");
+            return error(MessageUtils.message("r07.password.invalid"));
         }
         // Update this authenticated session, not the last session stored under the shared user-id cache.
         LoginUser loginUser = SecurityUtils.getLoginUser();
         String userName = loginUser.getUsername();
         SysUser currentUser = userService.selectUserById(loginUser.getUserId());
         if (currentUser == null || !"0".equals(currentUser.getStatus()) || "2".equals(currentUser.getDelFlag())) {
-            return error("当前账号不可用，请重新登录");
+            return error(MessageUtils.message("r07.account.unavailable"));
         }
         // A restricted session issued before another session changed the password must not
         // regain the account by checking the old, cached default-password hash.

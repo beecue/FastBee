@@ -30,7 +30,7 @@ let references = 0;
 for (const filename of await files(resolve(root,'src'))) {
   if (!/\.(ts|vue)$/.test(filename)) continue;
   const source = await readFile(filename,'utf8');
-  for (const match of source.matchAll(/\bt\(\s*['"]([\w.-]+)['"]/g)) {
+  for (const match of source.matchAll(/\bt\(\s*['"]([\w.-]+)['"](?!\s*\+)/g)) {
     const key = match[1]; if (!key || key.endsWith('.')) continue;
     references++; if (!zh.has(key)) failures.push(relative(root,filename) + ': missing ' + key);
   }

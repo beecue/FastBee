@@ -1,0 +1,35 @@
+import type { HttpClient } from '@/utils/request';
+import type { Id } from '@/types';
+import type { AdminReply, Entity, Query } from '@/types/admin';
+import { entity } from '@/types/admin';
+
+export interface ${ClassName} extends Entity {
+#foreach($column in $columns)
+  ${column.javaField}?: $frontend.type($column);
+#end
+#if($table.sub)
+  ${subclassName}List?: Entity[];
+#end
+}
+
+export function create${ClassName}Api(http: HttpClient) {
+  const between = $frontend.between($table) as Array<{field:string;begin:string;end:string}>;
+  const checkboxFields = $frontend.checkboxFields($table) as string[];
+  function prepare(data: Entity): Entity {
+    const result = {...data};
+    for (const field of checkboxFields) if (Array.isArray(result[field])) result[field] = (result[field] as unknown[]).join(',');
+#if($table.sub)
+    if (Array.isArray(result.${subclassName}List)) result.${subclassName}List = (result.${subclassName}List as Entity[]).map(row => {
+      const child = {...row}; for (const field of $frontend.checkboxFields($subTable) as string[]) if (Array.isArray(child[field])) child[field] = (child[field] as unknown[]).join(','); return child;
+    });
+#end
+    return result;
+  }
+  return {
+    list: (query: Query) => { const params = {...query}, ranges = {...entity(query.params)}; for (const item of between) { const range = query[item.field]; if (Array.isArray(range)) { ranges[item.begin]=range[0]; ranges[item.end]=range[1]; delete params[item.field]; } } params.params=ranges; return http.request<AdminReply>({url:'/${moduleName}/${businessName}/list',method:'GET',params}); },
+    get: (id?: Id) => http.request<AdminReply>({url:'/${moduleName}/${businessName}/'+encodeURIComponent(String(id??'')),method:'GET'}),
+    add: (data: Entity) => http.request<AdminReply>({url:'/${moduleName}/${businessName}',method:'POST',data:prepare(data)}),
+    update: (data: Entity) => http.request<AdminReply>({url:'/${moduleName}/${businessName}',method:'PUT',data:prepare(data)}),
+    remove: (ids: string) => http.request<AdminReply>({url:'/${moduleName}/${businessName}/'+ids.split(',').map(encodeURIComponent).join(','),method:'DELETE'}),
+  };
+}

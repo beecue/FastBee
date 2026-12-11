@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
-  "packageManager": "npm@10.8.2",
+  "packageManager": "npm@10.9.2",
   "engines": {
     "node": ">=22.14.0 <25",
     "npm": ">=10.8.2"
@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "check:types": "vue-tsc --noEmit -p tsconfig.json",
     "build": "vite build",
-    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts",
+    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts tests/r07-admin.test.ts tests/r08-regression.test.ts",
     "check:i18n": "node --import tsx scripts/check-i18n.ts"
   },
   "dependencies": {
@@ -27,7 +27,11 @@
     "vue": "3.5.35",
     "vue-cropper": "1.1.4",
     "vue-i18n": "9.14.4",
-    "vue-router": "4.2.5"
+    "vue-router": "4.2.5",
+    "quill": "2.0.3",
+    "jszip": "3.10.1",
+    "vuedraggable": "4.1.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "22.14.0",

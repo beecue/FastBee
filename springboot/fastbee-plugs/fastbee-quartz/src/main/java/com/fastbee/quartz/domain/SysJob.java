@@ -75,8 +75,8 @@ public class SysJob extends BaseEntity
         this.jobId = jobId;
     }
 
-    @NotBlank(message = "任务名称不能为空")
-    @Size(min = 0, max = 64, message = "任务名称不能超过64个字符")
+    @NotBlank(message = "{r07.job.name.required}")
+    @Size(min = 0, max = 64, message = "{r07.job.name.length}")
     public String getJobName()
     {
         return jobName;
@@ -97,8 +97,8 @@ public class SysJob extends BaseEntity
         this.jobGroup = jobGroup;
     }
 
-    @NotBlank(message = "调用目标字符串不能为空")
-    @Size(min = 0, max = 500, message = "调用目标字符串长度不能超过500个字符")
+    @NotBlank(message = "{r07.job.target.required}")
+    @Size(min = 0, max = 500, message = "{r07.job.target.length}")
     public String getInvokeTarget()
     {
         return invokeTarget;
@@ -109,8 +109,8 @@ public class SysJob extends BaseEntity
         this.invokeTarget = invokeTarget;
     }
 
-    @NotBlank(message = "Cron执行表达式不能为空")
-    @Size(min = 0, max = 255, message = "Cron执行表达式不能超过255个字符")
+    @NotBlank(message = "{r07.job.cron.required}")
+    @Size(min = 0, max = 255, message = "{r07.job.cron.length}")
     public String getCronExpression()
     {
         return cronExpression;

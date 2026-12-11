@@ -1,5 +1,7 @@
 package com.fastbee.system.service.impl;
 
+import com.fastbee.common.utils.MessageUtils;
+
 import com.fastbee.common.constant.UserConstants;
 import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.exception.ServiceException;
@@ -160,7 +162,7 @@ public class SysPostServiceImpl implements ISysPostService
             SysPost post = selectPostById(postId);
             if (countUserPostById(postId) > 0)
             {
-                throw new ServiceException(String.format("%1$s已分配,不能删除", post.getPostName()));
+                throw new ServiceException(MessageUtils.message("r07.record.assigned", post.getPostName()));
             }
         }
         return postMapper.deletePostByIds(postIds);

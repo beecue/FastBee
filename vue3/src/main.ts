@@ -1,6 +1,6 @@
 import { createApp } from 'vue';
 import { createPinia } from 'pinia';
-import ElementPlus, { ElLoading, ElMessage } from 'element-plus';
+import ElementPlus, { ElLoading, ElMessage, ElMessageBox } from 'element-plus';
 import 'element-plus/dist/index.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
 import './styles.scss';
@@ -14,6 +14,8 @@ const app = createApp(App), pinia = createPinia(), { router, routes } = createAp
 const services = createServices({ pinia, router, routes, storage: new BrowserStorage(), baseURL: import.meta.env.VITE_APP_BASE_API || '/prod-api',
   ui: { error: message => { ElMessage.error(message); }, success: message => { ElMessage.success(message); }, warning: message => { ElMessage.warning(message); },
     loading: () => ElLoading.service({ lock: true }),
+    confirm: async message => {try{await ElMessageBox.confirm(message,services.t('app.confirm'),{type:'warning',confirmButtonText:services.t('app.confirm'),cancelButtonText:services.t('app.cancel')});return true;}catch{return false;}},
+    prompt: async message => {try{return (await ElMessageBox.prompt(message,services.t('app.confirm'),{inputType:'password',confirmButtonText:services.t('app.confirm'),cancelButtonText:services.t('app.cancel')})).value;}catch{return undefined;}},
     save: (blob, name) => { const url = URL.createObjectURL(blob), link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); },
   },
 });

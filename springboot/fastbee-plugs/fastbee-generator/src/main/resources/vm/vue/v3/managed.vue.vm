@@ -1,0 +1,39 @@
+<script setup lang="ts">
+import { computed,ref } from 'vue';
+import { useServices } from '@/core/services';
+import { createAdminList,treeRows,treeChoices } from '@/core/admin';
+import { create${ClassName}Api } from '@/api/${moduleName}/${businessName}';
+import AdminGrid from '@/components/AdminGrid.vue';
+#if($table.tree)
+import { entities,type Entity } from '@/types/admin';
+const parentRows=ref<Entity[]>([]);
+#end
+#if($table.sub)
+import RecordChildren from '@/components/RecordChildren.vue';
+import type { Field } from '@/types/admin';
+const childFields:Field[]=$frontend.fields($subTable);
+#end
+const s=useServices(),api=create${ClassName}Api(s.http);
+const model=createAdminList(s,{
+  literalTitle:true,title:$frontend.js($functionName),pk:$frontend.js($pkColumn.javaField),permission:'${moduleName}:${businessName}',
+  list:api.list,fetch:api.get,add:api.add,update:api.update,remove:api.remove,exportUrl:'/${moduleName}/${businessName}/export',
+  filters:$frontend.queries($table),fields:$frontend.fields($table),columns:$frontend.columns($table),extraDicts:$frontend.dicts($table),
+#if($table.tree)
+  paged:false,treeParent:'${treeParentCode}',defaults:{${treeParentCode}:0},
+  prepareForm:async()=>{const result=await api.list({pageNum:1,pageSize:10});const rows=result.rows??result.data;if(!Array.isArray(rows))throw Error(s.t('request.failed'));parentRows.value=entities(rows);},
+#elseif($table.sub)
+  defaults:{${subclassName}List:[]},
+#end
+});
+#if($table.tree)
+const parents=computed(()=>({'${treeParentCode}':[{id:0,label:s.t('admin.root'),children:treeChoices(treeRows(parentRows.value,'${pkColumn.javaField}','${treeParentCode}'),'${pkColumn.javaField}','${treeName}')}]}));
+#end
+</script>
+<template><AdminGrid :model="model"#if($table.tree) :options="parents"#end>
+#if($table.tree)
+<template #actions="{row}"><el-button v-if="model.permitted('add')" link type="primary" @click="model.edit(undefined,{'${treeParentCode}':row.${pkColumn.javaField}})">{{s.t('admin.addChild')}}</el-button></template>
+#end
+#if($table.sub)
+<template #form="{form}"><RecordChildren :model-value="form.${subclassName}List" @update:model-value="form.${subclassName}List=$event" :fields="childFields" :dictionaries="model.state.dictionaries" /></template>
+#end
+</AdminGrid></template>

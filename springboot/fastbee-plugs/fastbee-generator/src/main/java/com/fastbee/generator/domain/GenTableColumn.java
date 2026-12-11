@@ -41,7 +41,7 @@ public class GenTableColumn extends BaseEntity
 
     /** JAVA字段名 */
     @Schema(description = "JAVA字段名", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "Java属性不能为空")
+    @NotBlank(message = "{r07.gen.field.required}")
     private String javaField;
 
     /** 是否主键（1是） */

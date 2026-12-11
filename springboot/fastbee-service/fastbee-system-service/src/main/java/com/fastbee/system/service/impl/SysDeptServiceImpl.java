@@ -1,5 +1,7 @@
 package com.fastbee.system.service.impl;
 
+import com.fastbee.common.utils.MessageUtils;
+
 import com.fastbee.common.annotation.DataScope;
 import com.fastbee.common.constant.UserConstants;
 import com.fastbee.common.core.domain.TreeSelect;
@@ -200,18 +202,18 @@ public class SysDeptServiceImpl implements ISysDeptService
         List<SysDept> accessibleDepts = SpringUtils.getAopProxy(this).selectDeptList(queryDept);
 
         if (CollectionUtils.isEmpty(accessibleDepts)) {
-            throw new ServiceException("没有权限访问部门数据！");
+            throw new ServiceException(MessageUtils.message("r07.dept.forbidden"));
         }
 
         boolean hasPermission = accessibleDepts.stream()
                 .anyMatch(dept -> dept.getDeptId().equals(deptId));
         if (!hasPermission) {
-            throw new ServiceException("没有权限访问该部门数据！");
+            throw new ServiceException(MessageUtils.message("r07.dept.record.forbidden"));
         }
 
         SysDept targetDept = this.selectDeptById(deptId);
         if (targetDept == null) {
-            throw new ServiceException("部门不存在！");
+            throw new ServiceException(MessageUtils.message("r07.dept.missing"));
         }
     }
 
@@ -228,7 +230,7 @@ public class SysDeptServiceImpl implements ISysDeptService
         // 如果父节点不为正常状态,则不允许新增子节点
         if (!UserConstants.DEPT_NORMAL.equals(info.getStatus()))
         {
-            throw new ServiceException("部门停用，不允许新增");
+            throw new ServiceException(MessageUtils.message("r07.dept.disabled"));
         }
         dept.setAncestors(info.getAncestors() + "," + dept.getParentId());
         return deptMapper.insertDept(dept);

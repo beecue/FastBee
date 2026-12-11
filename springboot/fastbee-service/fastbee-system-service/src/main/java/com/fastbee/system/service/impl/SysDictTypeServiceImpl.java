@@ -1,5 +1,7 @@
 package com.fastbee.system.service.impl;
 
+import com.fastbee.common.utils.MessageUtils;
+
 import com.fastbee.common.constant.UserConstants;
 import com.fastbee.common.core.domain.entity.SysDictData;
 import com.fastbee.common.core.domain.entity.SysDictType;
@@ -131,7 +133,7 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
             SysDictType dictType = selectDictTypeById(dictId);
             if (dictDataMapper.countDictDataByType(dictType.getDictType()) > 0)
             {
-                throw new ServiceException(String.format("%1$s已分配,不能删除", dictType.getDictName()));
+                throw new ServiceException(MessageUtils.message("r07.record.assigned", dictType.getDictName()));
             }
             dictTypeMapper.deleteDictTypeById(dictId);
             DictUtils.removeDictCache(dictType.getDictType());

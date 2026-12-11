@@ -33,18 +33,18 @@ public class GenTable extends BaseEntity
      * 数据源名称
      */
     @Schema(description = "数据源名称")
-    @NotBlank(message = "数据源名称不能为空")
+    @NotBlank(message = "{r07.gen.source.required}")
     private String dataName;
 
 
     /** 表名称 */
     @Schema(description = "表名称", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "表名称不能为空")
+    @NotBlank(message = "{r07.gen.table.required}")
     private String tableName;
 
     /** 表描述 */
     @Schema(description = "表描述", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "表描述不能为空")
+    @NotBlank(message = "{r07.gen.description.required}")
     private String tableComment;
 
     /** 关联父表的表名 */
@@ -57,7 +57,7 @@ public class GenTable extends BaseEntity
 
     /** 实体类名称(首字母大写) */
     @Schema(description = "实体类名称(首字母大写)", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "实体类名称不能为空")
+    @NotBlank(message = "{r07.gen.class.required}")
     private String className;
 
     /** 使用的模板（crud单表操作 tree树表操作 sub主子表操作） */
@@ -66,27 +66,27 @@ public class GenTable extends BaseEntity
 
     /** 生成包路径 */
     @Schema(description = "生成包路径", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "生成包路径不能为空")
+    @NotBlank(message = "{r07.gen.package.required}")
     private String packageName;
 
     /** 生成模块名 */
     @Schema(description = "生成模块名", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "生成模块名不能为空")
+    @NotBlank(message = "{r07.gen.module.required}")
     private String moduleName;
 
     /** 生成业务名 */
     @Schema(description = "生成业务名", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "生成业务名不能为空")
+    @NotBlank(message = "{r07.gen.business.required}")
     private String businessName;
 
     /** 生成功能名 */
     @Schema(description = "生成功能名", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "生成功能名不能为空")
+    @NotBlank(message = "{r07.gen.function.required}")
     private String functionName;
 
     /** 生成作者 */
     @Schema(description = "生成作者", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotBlank(message = "作者不能为空")
+    @NotBlank(message = "{r07.gen.author.required}")
     private String functionAuthor;
 
     /** 生成代码方式（0zip压缩包 1自定义路径） */

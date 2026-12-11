@@ -1,5 +1,7 @@
 import type { RouteComponent, RouteRecordRaw } from 'vue-router';
-export interface PageComponents { layout: RouteComponent; login: RouteComponent; register: RouteComponent; password: RouteComponent; home: RouteComponent; profile: RouteComponent; error: RouteComponent; redirect: RouteComponent; }
+import { createAdminRoutes } from './admin';
+import type { ViewRegistry } from './dynamic';
+export interface PageComponents { admin?: ViewRegistry; layout: RouteComponent; login: RouteComponent; register: RouteComponent; password: RouteComponent; home: RouteComponent; profile: RouteComponent; error: RouteComponent; redirect: RouteComponent; }
 export function createBaseRoutes(c: PageComponents): RouteRecordRaw[] {
   return [
     { path: '/login', name: 'Login', component: c.login },
@@ -11,6 +13,7 @@ export function createBaseRoutes(c: PageComponents): RouteRecordRaw[] {
       { path: 'user/profile', name: 'Profile', component: c.profile, meta: { titleKey: 'app.profile', business: true } },
       { path: 'redirect/:path(.*)*', component: c.redirect, meta: { business: true, noTag: true } },
     ] },
+    ...createAdminRoutes(c.layout,c.admin??{}),
     { path: '/session-error', component: c.error, props: { kind: 'session' } },
     { path: '/401', component: c.error, props: { kind: 'denied' } },
     { path: '/404', component: c.error, props: { kind: 'notFound' } },

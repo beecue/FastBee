@@ -3,7 +3,7 @@ import type { InjectionKey } from 'vue';
 import { inject } from 'vue';
 import type { Router } from 'vue-router';
 import type { AxiosAdapter } from 'axios';
-import type { StoragePort, Credentials, LoginResult } from '../types';
+import type { StoragePort, Credentials, LoginResult, DictValue } from '../types';
 import { errorText } from '../types';
 import { createAppI18n, normalizeLocale, translator } from '../lang';
 import { useUserStore, useMenuStore, useTagsStore, usePreferencesStore, useDictionaryStore } from '../stores';
@@ -15,6 +15,8 @@ import type { DynamicRoutes } from '../router/dynamic';
 export interface UiPort {
   error(message: string): void; success(message: string): void; warning(message: string): void;
   loading(): { close(): void }; save(blob: Blob, name: string): Promise<void> | void;
+  confirm?(message: string): Promise<boolean>;
+  prompt?(message: string): Promise<string | undefined>;
 }
 export function createServices(options: { pinia: Pinia; router: Router; routes: DynamicRoutes; storage: StoragePort; ui: UiPort; baseURL: string; adapter?: AxiosAdapter }) {
   const { pinia, router, routes, storage, ui } = options;
@@ -24,7 +26,11 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
   let invalidating: Promise<void> | undefined, passwordNavigation: Promise<void> | undefined, loggingOut: Promise<void> | undefined;
   let infoFlight: { epoch: number; promise: Promise<void> } | undefined;
   let menuFlight: { epoch: number; promise: Promise<void> } | undefined;
-  function clearSession() { routes.clear(); menus.$reset(); tags.clear(); dictionaries.$reset(); user.clear(storage); infoFlight = undefined; menuFlight = undefined; }
+  const dictionaryFlights=new Map<string,{version:string;promise:Promise<DictValue[]>}>(),dictionaryVersions=new Map<string,number>();
+  let dictionaryRevision=0;
+  function invalidateDictionary(...types:string[]){if(!types.length){dictionaries.$reset();dictionaryRevision++;dictionaryVersions.clear();dictionaryFlights.clear();return;}for(const type of new Set(types.filter(Boolean))){delete dictionaries.values[type];dictionaryVersions.set(type,(dictionaryVersions.get(type)??0)+1);dictionaryFlights.delete(type);}}
+  function dictionaryVersion(type:string){return user.epoch+'|'+preferences.language+'|'+dictionaryRevision+'|'+(dictionaryVersions.get(type)??0);}
+  function clearSession() { routes.clear(); menus.$reset(); tags.clear(); invalidateDictionary(); user.clear(storage); infoFlight = undefined; menuFlight = undefined; }
   async function unauthorized() {
     if (invalidating || !user.token) return invalidating;
     const redirect = safeRedirect(router.currentRoute.value.fullPath);
@@ -85,7 +91,7 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
     await api.password({ oldPassword, newPassword }); if (user.epoch !== epoch) throw new StaleSessionError(); remembered.clear(); ui.success(t('auth.passwordChanged')); await logout();
   }
   async function setLanguage(value: unknown) {
-    preferences.language = normalizeLocale(value); dictionaries.$reset(); i18n.global.locale.value = preferences.language; preferences.persist(storage);
+    preferences.language = normalizeLocale(value); invalidateDictionary(); i18n.global.locale.value = preferences.language; preferences.persist(storage);
     if (typeof document !== 'undefined') document.documentElement.lang = preferences.language;
     if (user.ready && !user.needChangePwd && user.menusReady) {
       const epoch = user.epoch;
@@ -95,16 +101,25 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
       } } catch { /* 保留旧菜单和有效会话。 */ }
     }
   }
-  async function dictionary(type: string) {
-    if (!dictionaries.values[type]) { const epoch = user.epoch, response = await api.dictionary(type); if (user.epoch !== epoch) throw new StaleSessionError(); dictionaries.values[type] = response.data ?? []; }
-    return dictionaries.values[type];
+  async function dictionary(type: string):Promise<DictValue[]> {
+    // 合并同版本读取；写后失效和语言/会话切换不能被在途旧响应重新填回缓存。
+    for(let attempt=0;attempt<2;attempt++){
+      if(dictionaries.values[type])return dictionaries.values[type];
+      const epoch=user.epoch,language=preferences.language,version=dictionaryVersion(type);let flight=dictionaryFlights.get(type);
+      if(!flight||flight.version!==version){flight={version,promise:api.dictionary(type).then(response=>response.data??[])};dictionaryFlights.set(type,flight);}
+      try{const values=await flight.promise;if(epoch!==user.epoch||language!==preferences.language)throw new StaleSessionError();if(version!==dictionaryVersion(type))continue;dictionaries.values[type]=values;return dictionaries.values[type];}
+      finally{if(dictionaryFlights.get(type)?.promise===flight.promise)dictionaryFlights.delete(type);}
+    }
+    throw new StaleSessionError();
   }
   function avatarUrl(path?: string) {
     if (!path) return '';
     if (/^https?:\/\//.test(path)) return path;
     return path.startsWith('/profile/') ? options.baseURL.replace(/\/$/, '') + path : path;
   }
-  return { user, menus, tags, preferences, dictionaries, i18n, t, http, api, router, storage, ui, remembered, ensureInfo, ensureMenus, login, socialLogin, socialLoginToken: accept, logout, changePassword, passwordRequired, unauthorized, clearSession, setLanguage, dictionary, avatarUrl };
+  const confirm=(message:string)=>ui.confirm?.(message)??Promise.resolve(false);
+  const prompt=(message:string)=>ui.prompt?.(message)??Promise.resolve(undefined);
+  return { user, menus, tags, preferences, dictionaries, i18n, t, http, api, router, storage, ui, remembered, ensureInfo, ensureMenus, login, socialLogin, socialLoginToken: accept, logout, changePassword, passwordRequired, unauthorized, clearSession, setLanguage, dictionary, invalidateDictionary, avatarUrl, confirm, prompt };
 }
 export type Services = ReturnType<typeof createServices>;
 export const SERVICES: InjectionKey<Services> = Symbol('fastbee.services');

@@ -379,7 +379,7 @@ public class GenTableServiceImpl implements IGenTableService
         List<String> templates = VelocityUtils.getTemplateList(table.getTplCategory(),table.getDataName());
         for (String template : templates)
         {
-            if (!StringUtils.containsAny(template, "sql.vm", "api.js.vm", "index.vue.vm", "index-tree.vue.vm"))
+            if (!template.endsWith("/sql.vm"))
             {
                 // 渲染模板
                 StringWriter sw = new StringWriter();
