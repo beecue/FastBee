@@ -4,6 +4,8 @@ import ElementPlus, { ElLoading, ElMessage, ElMessageBox } from 'element-plus';
 import 'element-plus/dist/index.css';
 import 'element-plus/theme-chalk/dark/css-vars.css';
 import './styles.scss';
+import 'codemirror/lib/codemirror.css';
+import 'codemirror/addon/fold/foldgutter.css';
 import App from './App.vue';
 import { BrowserStorage } from './utils/storage';
 import { createServices, SERVICES } from './core/services';

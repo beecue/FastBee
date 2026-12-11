@@ -1,0 +1,16 @@
+import type {Services} from './services';import {createAdminList,type ListDefinition} from './admin';import catalog from './iot-catalog.json';import type {Id} from '../types';import {identifier,text,type Entity,type AdminReply} from '../types/admin';import {copy} from './iot';import {sanitizeRichText} from '../utils/sanitize';
+interface CatalogApis{list(query:Entity):Promise<AdminReply>;fetch(id:Id):Promise<AdminReply>;add(data:Entity):Promise<AdminReply>;update(data:Entity):Promise<AdminReply>;remove(id:string):Promise<AdminReply>;}
+export function createIotCatalog(s:Services,name:keyof typeof catalog,api:CatalogApis){
+ const definition=copy(catalog[name]) as unknown as ListDefinition;
+ if(['category','group','clientDetails'].includes(name)){definition.selection=false;definition.exportUrl=undefined;}
+ if(name==='category'){definition.editPermission='iot:category:query';definition.canModify=row=>text(row.isSys)==='0'||!s.user.roles.includes('tenant');}
+ if(name==='clientDetails')definition.formReadonly=true;
+ if(name==='news'){definition.canModify=()=>!s.user.roles.includes('tenant')&&!s.user.roles.includes('general');definition.prepareForm=async form=>{if(!definition.canModify?.(form))throw Error(s.t('request.forbidden'));};}
+ const payload=(form:Entity)=>{const data=copy(form);if(name==='news'){if(!definition.canModify?.(data)||!text(data.imgUrl))throw Error(s.t('request.forbidden'));data.content=sanitizeRichText(data.content);}if(name==='log'&&hasLogRisk(data))throw Error(s.t('iot.unsafeLog'));for(const field of definition.fields??[])if(field.storage==='comma'&&Array.isArray(data[field.key]))data[field.key]=(data[field.key] as unknown[]).join(',');return data;};
+ const model=createAdminList(s,{...definition,list:api.list,fetch:id=>api.fetch(identifier(id)),add:form=>api.add(payload(form)),update:form=>api.update(payload(form)),remove:name==='clientDetails'?undefined:api.remove});
+ if(name==='news'){const original=model.permitted;model.permitted=action=>original(action)&&(definition.canModify?.({})===true||action==='list'||action.endsWith(':list'));}
+ if(name==='category'){const field=model.definition.fields?.find(field=>field.key==='orderNum');if(field)field.validate=value=>Number.isInteger(Number(value))&&Number(value)>=-2147483648&&Number(value)<=2147483647;}
+ return model;
+}
+/** 日志沿用旧输入拒绝规则，显示仍使用文本节点。 */
+export function hasLogRisk(value:unknown):boolean{if(value===null||value===undefined)return false;if(Array.isArray(value))return value.some(hasLogRisk);if(typeof value==='object')return Object.values(value).some(hasLogRisk);let input=text(value);for(let i=0;i<3;i++){const next=input.replace(/&#x([0-9a-f]+);?/gi,(_,hex:string)=>String.fromCharCode(parseInt(hex,16))).replace(/&#(\d+);?/g,(_,decimal:string)=>String.fromCharCode(Number(decimal))).replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&apos;|&#39;/gi,"'").replace(/&amp;/gi,'&');try{const decoded=decodeURIComponent(next);if(decoded===input)break;input=decoded;}catch{input=next;break;}}input=input.replace(/[\u0000-\u001F\u007F]/g,'').replace(/\s+/g,' ').trim();return /<\s*(?:script|iframe|object|embed|svg|math)\b|\bon\w+\s*=|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|expression\s*\(/i.test(input);}

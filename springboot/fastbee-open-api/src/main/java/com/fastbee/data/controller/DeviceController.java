@@ -265,7 +265,7 @@ public class DeviceController extends BaseController
     @GetMapping("/generator")
     @Operation(summary = "生成设备编号")
     public AjaxResult generatorDeviceNum(Integer type){
-        return AjaxResult.success("操作成功",deviceService.generationDeviceNum(type));
+        return AjaxResult.success(MessageUtils.message("operate.success"),deviceService.generationDeviceNum(type));
     }
 
     @SaCheckPermission("iot:device:query")
@@ -302,7 +302,7 @@ public class DeviceController extends BaseController
         }
         TableDataInfo rspData = new TableDataInfo();
         rspData.setCode(HttpStatus.SUCCESS);
-        rspData.setMsg("查询成功");
+        rspData.setMsg(MessageUtils.message("r09.query.success"));
         List<ThingsModel> thingsModelDTOList = deviceService.listThingsModel(deviceId);
         if (CollectionUtils.isEmpty(thingsModelDTOList)) {
             rspData.setRows(thingsModelDTOList);

@@ -753,13 +753,13 @@ public class DeviceServiceImpl implements IDeviceService {
             Device existDevice = deviceMapper.selectDeviceBySerialNumber(item.getDeviceNumber());
             if (existDevice != null) {
                 if (!IotCredentialAccess.canManageDevice(operator, existDevice)) {
-                    throw new ServiceException("无权变更其他用户设备的归属");
+                    throw new ServiceException(MessageUtils.message("r09.device.owner.forbidden"));
                 }
                 if (sysUser.getUserId().equals(existDevice.getUserId())) {
                     throw new ServiceException(MessageUtils.message("now.user.belong.device.can.not.repeat.share", existDevice.getSerialNumber()));
                 }
                 if (deviceMapper.transferDeviceOwner(existDevice, sysUser.getUserId(), sysUser.getUserName()) != 1) {
-                    throw new ServiceException("设备归属已变更，请刷新后重试");
+                    throw new ServiceException(MessageUtils.message("r09.device.owner.changed"));
                 }
                 // 归属更新成功后再替换设备用户关系
                 deviceUserMapper.deleteDeviceUserByDeviceId(new UserIdDeviceIdModel(null, existDevice.getDeviceId()));
@@ -775,13 +775,13 @@ public class DeviceServiceImpl implements IDeviceService {
                 deviceUser.setIsOwner(1);
                 deviceUser.setCreateTime(DateUtils.getNowDate());
                 if (deviceUserMapper.insertDeviceUser(deviceUser) != 1) {
-                    throw new ServiceException("保存设备用户关系失败");
+                    throw new ServiceException(MessageUtils.message("r09.device.owner.save.failed"));
                 }
             } else {
                 Product product = requireAvailableProduct(item.getProductId(), operator);
                 if (!operator.getUserId().equals(sysUser.getUserId())
                         && !IotCredentialAccess.canManageProduct(operator, product)) {
-                    throw new ServiceException("无权为其他用户添加此产品的设备");
+                    throw new ServiceException(MessageUtils.message("r09.device.product.owner.forbidden"));
                 }
                 int result = insertDeviceAuto(item.getDeviceNumber(), sysUser.getUserId(), product.getProductId());
                 if (result == 0) {
@@ -911,13 +911,13 @@ public class DeviceServiceImpl implements IDeviceService {
         // 设备编号唯一检查
         Device oldDevice = deviceMapper.selectDeviceByDeviceId(device.getDeviceId());
         if (oldDevice == null) {
-            throw new ServiceException("设备不存在");
+            throw new ServiceException(MessageUtils.message("r09.device.missing"));
         }
         if (!oldDevice.getSerialNumber().equals(device.getSerialNumber())) {
             Device existDevice = deviceMapper.selectDeviceBySerialNumber(device.getSerialNumber());
             if (existDevice != null) {
                 log.error("设备编号：" + device.getSerialNumber() + " 已经存在，新增设备失败");
-                return AjaxResult.error("设备编号：" + device.getSerialNumber() + " 已经存在，修改失败", 0);
+                return AjaxResult.error(MessageUtils.message("r09.device.serial.duplicate", device.getSerialNumber()), 0);
             }
         }
         device.setUpdateTime(DateUtils.getNowDate());
@@ -931,7 +931,7 @@ public class DeviceServiceImpl implements IDeviceService {
         if (inactive && productId != null && !productId.equals(oldDevice.getProductId())) {
             SysUser user = getLoginUser().getUser();
             if (!IotCredentialAccess.canManageDevice(user, oldDevice)) {
-                throw new ServiceException("无权更换其他用户设备的产品");
+                throw new ServiceException(MessageUtils.message("r09.device.product.forbidden"));
             }
             Product product = requireAvailableProduct(productId, user);
             device.setProductName(product.getProductName());
@@ -951,13 +951,13 @@ public class DeviceServiceImpl implements IDeviceService {
             // 发布设备信息，设备收到该消息后上报最新状态
             // emqxService.publishInfo(oldDevice.getProductId(), oldDevice.getSerialNumber());
         }
-        return AjaxResult.success("修改成功", 1);
+        return AjaxResult.success(MessageUtils.message("r09.device.updated"), 1);
     }
 
     private Product requireAvailableProduct(Long productId, SysUser user) {
         Product product = productId == null ? null : productService.selectProductByProductId(productId);
         if (product == null || !IotCredentialAccess.canUseProduct(user, product)) {
-            throw new ServiceException("产品不存在或无权使用该产品");
+            throw new ServiceException(MessageUtils.message("r09.product.unavailable"));
         }
         return product;
     }
@@ -1278,7 +1278,7 @@ public class DeviceServiceImpl implements IDeviceService {
         Long tenantId = IotCredentialAccess.managedTenantId(getLoginUser().getUser());
         DeviceMqttVO deviceMqttVO = deviceMapper.selectMqttConnectData(deviceId, tenantId);
         if (deviceMqttVO == null) {
-            throw new ServiceException("设备不存在或无权查看 MQTT 连接参数", HttpStatus.FORBIDDEN);
+            throw new ServiceException(MessageUtils.message("r09.device.connection.forbidden"), HttpStatus.FORBIDDEN);
         }
         // 不管认证方式，目前就只返回简单认证方式
         String password;

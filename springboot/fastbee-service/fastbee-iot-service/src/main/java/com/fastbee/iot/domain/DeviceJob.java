@@ -188,8 +188,8 @@ public class DeviceJob extends BaseEntity
         this.jobId = jobId;
     }
 
-    @NotBlank(message = "任务名称不能为空")
-    @Size(min = 0, max = 64, message = "任务名称不能超过64个字符")
+    @NotBlank(message = "{r09.job.name.required}")
+    @Size(min = 0, max = 64, message = "{r09.job.name.length}")
     public String getJobName()
     {
         return jobName;
@@ -234,8 +234,8 @@ public class DeviceJob extends BaseEntity
         this.actions = actions;
     }
 
-    @NotBlank(message = "Cron执行表达式不能为空")
-    @Size(min = 0, max = 255, message = "Cron执行表达式不能超过255个字符")
+    @NotBlank(message = "{r09.job.cron.required}")
+    @Size(min = 0, max = 255, message = "{r09.job.cron.length}")
     public String getCronExpression()
     {
         return cronExpression;

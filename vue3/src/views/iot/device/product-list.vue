@@ -1,0 +1,3 @@
+<script setup lang="ts">
+import {useServices} from '../../../core/services';import {createProductApi} from '../../../api/iot/product';import IotPicker from '../../../components/IotPicker.vue';import type {Entity} from '../../../types/admin';const emit=defineEmits<{select:[value:Entity];cancel:[]}>(),s=useServices(),api=createProductApi(s.http);
+</script><template><IotPicker title="iot.selectProduct" pk="productId" name-key="productName" :list="api.listProductOptions" :query="{status:2}" :permission="['iot:product:list','iot:device:add','iot:device:edit']" @select="emit('select',$event[0]!)" @cancel="emit('cancel')"/></template>

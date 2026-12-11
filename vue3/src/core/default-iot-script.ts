@@ -1,0 +1,2 @@
+/** 原开源Groovy默认脚本；应用名和消息上下文约定保持。 */
+export const defaultIotScript="import cn.hutool.json.JSONArray;\nimport cn.hutool.json.JSONObject;\nimport cn.hutool.json.JSONUtil;\nimport cn.hutool.core.util.NumberUtil;\n\n// 1. 获取主题和内容(必要)\nString topic = msgContext.getTopic();\nString payload = msgContext.getPayload();\n\n\n// 2. 数据转换(自己处理)\nmsgContext.logger.debug(\"数据转换处理\")\nString NewTopic = topic;\nString NewPayload = payload;\n\n\n// 3. 返回新的数据（必要）\nmsgContext.setTopic(NewTopic);\nmsgContext.setPayload(NewPayload);";

@@ -1,0 +1,920 @@
+{
+  "category": {
+    "title": "iot.title.category",
+    "pk": "categoryId",
+    "permission": "iot:category",
+    "filters": [
+      {
+        "key": "categoryName",
+        "label": "legacy.product.category.142342-0",
+        "required": true,
+        "min": 1,
+        "max": 64
+      }
+    ],
+    "fields": [
+      {
+        "key": "categoryName",
+        "label": "legacy.product.category.142342-0",
+        "required": true,
+        "min": 1,
+        "max": 64
+      },
+      {
+        "key": "orderNum",
+        "label": "legacy.product.category.142342-1",
+        "kind": "number",
+        "required": true,
+        "minimum": -2147483648,
+        "maximum": 2147483647
+      },
+      {
+        "key": "remark",
+        "label": "legacy.remark",
+        "kind": "textarea",
+        "min": 0,
+        "max": 500
+      }
+    ],
+    "columns": [
+      {
+        "key": "categoryName",
+        "label": "legacy.product.category.142342-0"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.remark"
+      },
+      {
+        "key": "isSys",
+        "label": "legacy.template.index.891112-12"
+      },
+      {
+        "key": "orderNum",
+        "label": "legacy.product.category.142342-1"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.creatTime"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 20,
+      "categoryName": null,
+      "isSys": null
+    },
+    "defaults": {
+      "categoryId": null,
+      "categoryName": null,
+      "tenantId": null,
+      "tenantName": null,
+      "isSys": null,
+      "parentId": null,
+      "orderNum": 0,
+      "delFlag": null,
+      "createBy": null,
+      "createTime": null,
+      "updateBy": null,
+      "updateTime": null,
+      "remark": null
+    },
+    "exportUrl": "/iot/category/export"
+  },
+  "clientDetails": {
+    "title": "iot.title.clientDetails",
+    "pk": "clientId",
+    "permission": "iot:clientDetails",
+    "filters": [
+      {
+        "key": "clientId",
+        "label": "legacy.speaker.clientDetails.index.893021-0"
+      },
+      {
+        "key": "type",
+        "label": "legacy.speaker.clientDetails.index.893021-2",
+        "kind": "select",
+        "dict": "oauth_platform"
+      }
+    ],
+    "fields": [
+      {
+        "key": "type",
+        "label": "legacy.speaker.clientDetails.index.893021-2",
+        "kind": "select",
+        "dict": "oauth_platform",
+        "valueType": "number"
+      },
+      {
+        "key": "clientId",
+        "label": "legacy.speaker.clientDetails.index.893021-0"
+      },
+      {
+        "key": "resourceIds",
+        "label": "legacy.system.clientDetails.293742-7"
+      },
+      {
+        "key": "authorizedGrantTypes",
+        "label": "legacy.speaker.clientDetails.index.893021-14",
+        "kind": "textarea"
+      },
+      {
+        "key": "clientSecret",
+        "label": "legacy.speaker.clientDetails.detail-dialog.455323-15",
+        "kind": "password"
+      },
+      {
+        "key": "webServerRedirectUri",
+        "label": "legacy.speaker.clientDetails.index.893021-15",
+        "kind": "textarea"
+      },
+      {
+        "key": "authorities",
+        "label": "legacy.system.clientDetails.293742-5"
+      },
+      {
+        "key": "accessTokenValidity",
+        "label": "legacy.speaker.clientDetails.index.893021-16"
+      },
+      {
+        "key": "refreshTokenValidity",
+        "label": "legacy.system.clientDetails.293742-6"
+      },
+      {
+        "key": "additionalInformation",
+        "label": "legacy.speaker.clientDetails.detail-dialog.455323-25",
+        "kind": "textarea"
+      }
+    ],
+    "columns": [
+      {
+        "key": "clientId",
+        "label": "legacy.speaker.clientDetails.index.893021-0"
+      },
+      {
+        "key": "resourceIds",
+        "label": "legacy.system.clientDetails.293742-1"
+      },
+      {
+        "key": "scope",
+        "label": "legacy.speaker.clientDetails.index.893021-12"
+      },
+      {
+        "key": "type",
+        "label": "legacy.speaker.clientDetails.index.893021-2",
+        "dict": "oauth_platform"
+      },
+      {
+        "key": "autoapprove",
+        "label": "legacy.system.clientDetails.293742-2"
+      },
+      {
+        "key": "authorizedGrantTypes",
+        "label": "legacy.speaker.clientDetails.index.893021-14"
+      },
+      {
+        "key": "webServerRedirectUri",
+        "label": "legacy.speaker.clientDetails.index.893021-15"
+      },
+      {
+        "key": "authorities",
+        "label": "legacy.system.clientDetails.293742-5"
+      },
+      {
+        "key": "accessTokenValidity",
+        "label": "legacy.speaker.clientDetails.index.893021-16"
+      },
+      {
+        "key": "refreshTokenValidity",
+        "label": "legacy.system.clientDetails.293742-6"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "clientId": null,
+      "authorizedGrantTypes": null,
+      "autoapprove": null,
+      "type": null
+    },
+    "defaults": {
+      "clientId": null,
+      "resourceIds": null,
+      "clientSecret": null,
+      "scope": null,
+      "authorizedGrantTypes": null,
+      "webServerRedirectUri": null,
+      "authorities": null,
+      "accessTokenValidity": null,
+      "refreshTokenValidity": null,
+      "additionalInformation": null,
+      "autoapprove": null,
+      "type": null
+    },
+    "exportUrl": "/iot/clientDetails/export"
+  },
+  "group": {
+    "title": "iot.title.group",
+    "pk": "groupId",
+    "permission": "iot:group",
+    "filters": [
+      {
+        "key": "groupName",
+        "label": "legacy.iot.group.index.637432-0",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "key": "groupName",
+        "label": "legacy.iot.group.index.637432-0",
+        "required": true
+      },
+      {
+        "key": "groupOrder",
+        "label": "legacy.iot.group.index.637432-6",
+        "kind": "number",
+        "required": true
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9",
+        "kind": "textarea"
+      }
+    ],
+    "columns": [
+      {
+        "key": "groupName",
+        "label": "legacy.iot.group.index.637432-0"
+      },
+      {
+        "key": "groupOrder",
+        "label": "legacy.iot.group.index.637432-6"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.iot.group.index.637432-7"
+      },
+      {
+        "key": "userName",
+        "label": "legacy.iot.group.index.637432-8"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "groupName": null,
+      "userId": null
+    },
+    "defaults": {
+      "groupId": null,
+      "groupName": null,
+      "groupOrder": 0,
+      "userId": null,
+      "userName": null,
+      "delFlag": null,
+      "createBy": null,
+      "createTime": null,
+      "updateBy": null,
+      "updateTime": null,
+      "remark": null
+    },
+    "exportUrl": "/iot/group/export"
+  },
+  "log": {
+    "title": "iot.title.log",
+    "pk": "deviceLogId",
+    "permission": "iot:log",
+    "filters": [
+      {
+        "key": "logName",
+        "label": "legacy.iot.log.index.902341-0",
+        "required": true
+      },
+      {
+        "key": "logType",
+        "label": "legacy.iot.log.index.902341-2",
+        "kind": "select",
+        "dict": "iot_things_type",
+        "required": true
+      },
+      {
+        "key": "logLevel",
+        "label": "legacy.iot.log.index.902341-4",
+        "required": true
+      },
+      {
+        "key": "deviceId",
+        "label": "legacy.iot.log.index.902341-6",
+        "required": true
+      },
+      {
+        "key": "deviceName",
+        "label": "legacy.iot.log.index.902341-8",
+        "required": true
+      },
+      {
+        "key": "userName",
+        "label": "legacy.iot.log.index.902341-10",
+        "required": true
+      },
+      {
+        "key": "tenantName",
+        "label": "legacy.iot.log.index.902341-12",
+        "required": true
+      },
+      {
+        "key": "isAlert",
+        "label": "legacy.iot.log.index.902341-14"
+      },
+      {
+        "key": "status",
+        "label": "legacy.iot.log.index.902341-16",
+        "kind": "select",
+        "dict": "iot_yes_no"
+      }
+    ],
+    "fields": [
+      {
+        "key": "logName",
+        "label": "legacy.iot.log.index.902341-0",
+        "required": true
+      },
+      {
+        "key": "logType",
+        "label": "legacy.iot.log.index.902341-2",
+        "kind": "select",
+        "dict": "iot_things_type",
+        "required": true,
+        "valueType": "number"
+      },
+      {
+        "key": "logLevel",
+        "label": "legacy.iot.log.index.902341-4",
+        "required": true
+      },
+      {
+        "key": "deviceId",
+        "label": "legacy.iot.log.index.902341-6",
+        "required": true
+      },
+      {
+        "key": "deviceName",
+        "label": "legacy.iot.log.index.902341-8",
+        "required": true
+      },
+      {
+        "key": "userId",
+        "label": "legacy.iot.log.index.902341-19",
+        "required": true
+      },
+      {
+        "key": "userName",
+        "label": "legacy.iot.log.index.902341-10",
+        "required": true
+      },
+      {
+        "key": "tenantId",
+        "label": "legacy.iot.log.index.902341-20",
+        "required": true
+      },
+      {
+        "key": "tenantName",
+        "label": "legacy.iot.log.index.902341-12",
+        "required": true
+      },
+      {
+        "key": "triggerSource",
+        "label": "legacy.iot.log.index.902341-21"
+      },
+      {
+        "key": "isAlert",
+        "label": "legacy.iot.log.index.902341-26"
+      },
+      {
+        "key": "status",
+        "label": "legacy.iot.log.index.902341-16",
+        "kind": "select",
+        "dict": "iot_yes_no",
+        "valueType": "number"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9"
+      },
+      {
+        "key": "logValue",
+        "label": "legacy.iot.log.index.902341-27"
+      },
+      {
+        "key": "istop",
+        "label": "legacy.iot.log.index.902341-29"
+      },
+      {
+        "key": "ismonitor",
+        "label": "legacy.iot.log.index.902341-31"
+      }
+    ],
+    "columns": [
+      {
+        "key": "logName",
+        "label": "legacy.iot.log.index.902341-0"
+      },
+      {
+        "key": "logValue",
+        "label": "legacy.iot.log.index.902341-18"
+      },
+      {
+        "key": "logType",
+        "label": "legacy.iot.log.index.902341-2",
+        "dict": "iot_things_type"
+      },
+      {
+        "key": "logLevel",
+        "label": "legacy.iot.log.index.902341-4"
+      },
+      {
+        "key": "deviceId",
+        "label": "legacy.iot.log.index.902341-6"
+      },
+      {
+        "key": "deviceName",
+        "label": "legacy.iot.log.index.902341-8"
+      },
+      {
+        "key": "userId",
+        "label": "legacy.iot.log.index.902341-19"
+      },
+      {
+        "key": "userName",
+        "label": "legacy.iot.log.index.902341-10"
+      },
+      {
+        "key": "tenantId",
+        "label": "legacy.iot.log.index.902341-20"
+      },
+      {
+        "key": "tenantName",
+        "label": "legacy.iot.log.index.902341-12"
+      },
+      {
+        "key": "triggerSource",
+        "label": "legacy.iot.log.index.902341-21"
+      },
+      {
+        "key": "isAlert",
+        "label": "legacy.iot.log.index.902341-14"
+      },
+      {
+        "key": "status",
+        "label": "legacy.iot.log.index.902341-16",
+        "dict": "iot_yes_no"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.iot.group.index.637432-7"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "logName": null,
+      "logType": null,
+      "logLevel": null,
+      "deviceId": null,
+      "deviceName": null,
+      "userName": null,
+      "tenantName": null,
+      "triggerSource": null,
+      "isAlert": null,
+      "status": null,
+      "istop": null,
+      "ismonitor": null
+    },
+    "defaults": {
+      "deviceLogId": null,
+      "logName": null,
+      "logType": null,
+      "logLevel": null,
+      "deviceId": null,
+      "deviceName": null,
+      "userId": null,
+      "userName": null,
+      "tenantId": null,
+      "tenantName": null,
+      "triggerSource": null,
+      "isAlert": null,
+      "status": 0,
+      "createBy": null,
+      "createTime": null,
+      "remark": null,
+      "logValue": null,
+      "istop": null,
+      "ismonitor": null
+    },
+    "exportUrl": "/iot/log/export"
+  },
+  "news": {
+    "title": "iot.title.news",
+    "pk": "newsId",
+    "permission": "iot:news",
+    "filters": [
+      {
+        "key": "title",
+        "label": "legacy.system.news.893410-0",
+        "required": true
+      },
+      {
+        "key": "categoryName",
+        "label": "legacy.system.news.893410-2"
+      },
+      {
+        "key": "status",
+        "label": "legacy.system.news.893410-8",
+        "kind": "select",
+        "dict": "iot_yes_no"
+      },
+      {
+        "key": "isTop",
+        "label": "legacy.system.news.893410-4",
+        "kind": "select",
+        "dict": "iot_yes_no"
+      },
+      {
+        "key": "isBanner",
+        "label": "legacy.system.news.893410-6",
+        "kind": "select",
+        "dict": "iot_yes_no"
+      }
+    ],
+    "fields": [
+      {
+        "key": "imgUrl",
+        "label": "iot.field.imgUrl",
+        "kind": "image",
+        "required": true,
+        "fileLimit": 1,
+        "fileSize": 1
+      },
+      {
+        "key": "title",
+        "label": "legacy.system.news.893410-0",
+        "required": true
+      },
+      {
+        "key": "author",
+        "label": "legacy.system.news.893410-11",
+        "required": true
+      },
+      {
+        "key": "remark",
+        "label": "legacy.system.news.893410-13",
+        "kind": "textarea"
+      },
+      {
+        "key": "isTop",
+        "label": "legacy.system.news.893410-4",
+        "kind": "select",
+        "valueType": "number",
+        "choices": [
+          {
+            "value": 0,
+            "label": "",
+            "labelKey": "iot.no"
+          },
+          {
+            "value": 1,
+            "label": "",
+            "labelKey": "iot.yes"
+          }
+        ]
+      },
+      {
+        "key": "isBanner",
+        "label": "legacy.system.news.893410-6",
+        "kind": "select",
+        "valueType": "number",
+        "choices": [
+          {
+            "value": 0,
+            "label": "",
+            "labelKey": "iot.no"
+          },
+          {
+            "value": 1,
+            "label": "",
+            "labelKey": "iot.yes"
+          }
+        ]
+      },
+      {
+        "key": "status",
+        "label": "legacy.system.news.893410-8",
+        "kind": "select",
+        "valueType": "number",
+        "choices": [
+          {
+            "value": 0,
+            "label": "",
+            "labelKey": "iot.no"
+          },
+          {
+            "value": 1,
+            "label": "",
+            "labelKey": "iot.yes"
+          }
+        ]
+      },
+      {
+        "key": "categoryId",
+        "label": "legacy.system.news.893410-2",
+        "kind": "select",
+        "required": true,
+        "valueType": "number"
+      },
+      {
+        "key": "content",
+        "label": "legacy.system.news.893410-15",
+        "required": true,
+        "kind": "rich"
+      }
+    ],
+    "columns": [
+      {
+        "key": "imgUrl",
+        "label": "legacy.system.news.893410-10",
+        "kind": "image"
+      },
+      {
+        "key": "title",
+        "label": "legacy.system.news.893410-0"
+      },
+      {
+        "key": "categoryName",
+        "label": "legacy.system.news.893410-2"
+      },
+      {
+        "key": "author",
+        "label": "legacy.system.news.893410-11"
+      },
+      {
+        "key": "isTop",
+        "label": "legacy.system.news.893410-4"
+      },
+      {
+        "key": "isBanner",
+        "label": "legacy.system.news.893410-6"
+      },
+      {
+        "key": "status",
+        "label": "legacy.system.news.893410-8"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.device.index.105953-33"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "title": null,
+      "isTop": null,
+      "isBanner": null,
+      "categoryName": null,
+      "status": "1"
+    },
+    "defaults": {
+      "newsId": null,
+      "title": null,
+      "content": "",
+      "imgUrl": "",
+      "isTop": null,
+      "isBanner": null,
+      "categoryId": null,
+      "categoryName": null,
+      "status": null,
+      "author": null,
+      "delFlag": null,
+      "createBy": null,
+      "createTime": null,
+      "updateBy": null,
+      "updateTime": null,
+      "remark": null
+    },
+    "exportUrl": "/iot/news/export"
+  },
+  "newsCategory": {
+    "title": "iot.title.newsCategory",
+    "pk": "categoryId",
+    "permission": "iot:newsCategory",
+    "filters": [
+      {
+        "key": "categoryName",
+        "label": "legacy.system.newsCategory.874509-0",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "key": "categoryName",
+        "label": "legacy.system.newsCategory.874509-0",
+        "required": true
+      },
+      {
+        "key": "orderNum",
+        "label": "legacy.system.newsCategory.874509-2",
+        "kind": "number",
+        "required": true
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9",
+        "kind": "textarea"
+      }
+    ],
+    "columns": [
+      {
+        "key": "categoryId",
+        "label": "legacy.system.newsCategory.874509-1"
+      },
+      {
+        "key": "categoryName",
+        "label": "legacy.system.newsCategory.874509-0"
+      },
+      {
+        "key": "orderNum",
+        "label": "legacy.system.newsCategory.874509-2"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.device.index.105953-33"
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "categoryName": null
+    },
+    "defaults": {
+      "categoryId": null,
+      "categoryName": null,
+      "orderNum": 0,
+      "delFlag": null,
+      "createBy": null,
+      "createTime": null,
+      "updateBy": null,
+      "updateTime": null,
+      "remark": null
+    },
+    "exportUrl": "/iot/newsCategory/export"
+  },
+  "platform": {
+    "title": "iot.title.platform",
+    "pk": "socialPlatformId",
+    "permission": "iot:platform",
+    "filters": [
+      {
+        "key": "platform",
+        "label": "iot.field.platform",
+        "kind": "select",
+        "dict": "iot_social_platform",
+        "required": true
+      },
+      {
+        "key": "status",
+        "label": "iot.field.status",
+        "kind": "select",
+        "dict": "iot_social_platform_status",
+        "required": true
+      }
+    ],
+    "fields": [
+      {
+        "key": "platform",
+        "label": "legacy.system.platform.675309-9",
+        "kind": "select",
+        "dict": "iot_social_platform",
+        "required": true
+      },
+      {
+        "key": "status",
+        "label": "legacy.system.platform.675309-11",
+        "kind": "select",
+        "dict": "iot_social_platform_status",
+        "valueType": "number",
+        "required": true
+      },
+      {
+        "key": "clientId",
+        "label": "legacy.system.platform.675309-12",
+        "required": true
+      },
+      {
+        "key": "secretKey",
+        "label": "legacy.system.platform.675309-14",
+        "required": true,
+        "kind": "password"
+      },
+      {
+        "key": "redirectUri",
+        "label": "legacy.system.platform.675309-16",
+        "required": true
+      },
+      {
+        "key": "bindUri",
+        "label": "legacy.system.platform.675309-18",
+        "required": true
+      },
+      {
+        "key": "redirectLoginUri",
+        "label": "legacy.system.platform.675309-20",
+        "required": true
+      },
+      {
+        "key": "errorMsgUri",
+        "label": "legacy.system.platform.675309-22",
+        "required": true
+      },
+      {
+        "key": "remark",
+        "label": "legacy.iot.group.index.637432-9",
+        "kind": "textarea"
+      }
+    ],
+    "columns": [
+      {
+        "key": "platform",
+        "label": "legacy.system.platform.675309-3",
+        "dict": "iot_social_platform"
+      },
+      {
+        "key": "status",
+        "label": "legacy.device.device-timer.433369-11",
+        "dict": "iot_social_platform_status"
+      },
+      {
+        "key": "clientId",
+        "label": "legacy.system.platform.675309-4"
+      },
+      {
+        "key": "redirectUri",
+        "label": "legacy.system.platform.675309-5"
+      },
+      {
+        "key": "bindUri",
+        "label": "legacy.system.platform.675309-6"
+      },
+      {
+        "key": "redirectLoginUri",
+        "label": "legacy.system.platform.675309-7"
+      },
+      {
+        "key": "errorMsgUri",
+        "label": "legacy.system.platform.675309-8"
+      },
+      {
+        "key": "createTime",
+        "label": "legacy.device.index.105953-33"
+      }
+    ],
+    "query": {
+      "pageNum": 1,
+      "pageSize": 10,
+      "platform": null,
+      "status": null
+    },
+    "defaults": {
+      "socialPlatformId": null,
+      "platform": null,
+      "status": null,
+      "clientId": null,
+      "secretKey": null,
+      "redirectUri": null,
+      "createBy": null,
+      "createTime": null,
+      "updateTime": null,
+      "updateBy": null,
+      "remark": null,
+      "bindUri": null,
+      "redirectLoginUri": null,
+      "errorMsgUri": null
+    },
+    "exportUrl": "/iot/platform/export"
+  }
+}

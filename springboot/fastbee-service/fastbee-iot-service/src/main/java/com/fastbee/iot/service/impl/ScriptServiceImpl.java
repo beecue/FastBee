@@ -1,5 +1,7 @@
 package com.fastbee.iot.service.impl;
 
+import com.fastbee.common.utils.MessageUtils;
+
 import cn.hutool.core.lang.Snowflake;
 import cn.hutool.core.util.IdUtil;
 import com.fastbee.common.core.domain.AjaxResult;
@@ -98,7 +100,7 @@ public class ScriptServiceImpl implements IScriptService
             Collections.reverse(lines);
             return String.join("\n", lines);
         } catch (IOException e) {
-            return "暂无日志,详情如下：\n" + e.toString();
+            return MessageUtils.message("r09.script.logs.missing", e.toString());
         }
     }
 
@@ -182,7 +184,7 @@ public class ScriptServiceImpl implements IScriptService
         }
         NodeTypeEnum nodeType = NodeTypeEnum.getEnumByCode(ruleScript.getScriptType());
         if (nodeType == null || !nodeType.isScript()) {
-            throw new ServiceException("不支持的规则脚本类型：" + ruleScript.getScriptType());
+            throw new ServiceException(MessageUtils.message("r09.script.type.unsupported", ruleScript.getScriptType()));
         }
         error = scriptSecurityValidator.validateScriptData(ruleScript.getScriptData());
         if (error != null) {
@@ -212,11 +214,11 @@ public class ScriptServiceImpl implements IScriptService
         SysUser sysUser = getLoginUser().getUser();
         Script existing = ruleScriptMapper.selectRuleScriptById(ruleScript.getScriptId());
         if (existing == null) {
-            throw new ServiceException("规则脚本不存在：" + ruleScript.getScriptId());
+            throw new ServiceException(MessageUtils.message("r09.script.missing", ruleScript.getScriptId()));
         }
         // 越权校验：非管理员只能修改自己创建的脚本
         if (!sysUser.isAdmin() && !sysUser.getUserId().equals(existing.getUserId())) {
-            throw new ServiceException("无权修改他人创建的规则脚本");
+            throw new ServiceException(MessageUtils.message("r09.script.update.forbidden"));
         }
         // 脚本中引用包替换为许可的包
         if (ruleScript.getScriptData() == null) ruleScript.setScriptData(existing.getScriptData());
@@ -256,7 +258,7 @@ public class ScriptServiceImpl implements IScriptService
         for (String id : ids) {
             Script script = ruleScriptMapper.selectRuleScriptById(id);
             if (script == null || !user.isAdmin() && !user.getUserId().equals(script.getUserId()))
-                throw new ServiceException("无权删除该规则脚本");
+                throw new ServiceException(MessageUtils.message("r09.script.remove.forbidden"));
         }
         int result = ruleScriptMapper.deleteRuleScriptByIds(ids);
         if (result > 0) afterCommit(() -> {
@@ -329,10 +331,10 @@ public class ScriptServiceImpl implements IScriptService
             error = scriptSecurityValidator.validateScriptData(scriptData);
         }
         if (error != null) {
-            return success("验证失败，错误信息：" + error, false);
+            return success(MessageUtils.message("r09.script.validation.failed", error), false);
         }
         // 只做编译校验，不再 load 到执行器：load 会以固定节点名覆盖全局组件注册表，
         // 使任意登录用户都能往内存里塞入未落库的脚本组件
-        return success("验证成功，脚本的实际执行情况可以查看后端日志文件", true);
+        return success(MessageUtils.message("r09.script.validation.success"), true);
     }
 }

@@ -12,3 +12,6 @@
 .tag button { display:flex;align-items:center; }
 @media(max-width:992px) { .primary-nav { max-width:260px; } }
 @media(max-width:768px) { .primary-nav { display:none; } .tag button { min-width:28px;min-height:28px; } }
+
+/* IoT页复用已审主题和商业设计语义色，长文案及窄屏允许换行。 */
+.iot-inline{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:12px 0}.iot-inline>.el-input,.iot-inline>.el-select{width:min(240px,100%)}.iot-inline .el-button+.el-button{margin-left:0}.iot-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px}.iot-cards strong{font-size:28px;color:var(--el-color-primary)}.iot-cards h3{overflow-wrap:anywhere}@media(max-width:768px){.iot-inline{align-items:stretch}.iot-inline>.el-input,.iot-inline>.el-select{width:100%}}

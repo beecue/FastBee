@@ -1,5 +1,6 @@
 import type { RouteComponent, RouteRecordRaw } from 'vue-router';
 import { createAdminRoutes } from './admin';
+import { createIotRoutes } from './iot';
 import type { ViewRegistry } from './dynamic';
 export interface PageComponents { admin?: ViewRegistry; layout: RouteComponent; login: RouteComponent; register: RouteComponent; password: RouteComponent; home: RouteComponent; profile: RouteComponent; error: RouteComponent; redirect: RouteComponent; }
 export function createBaseRoutes(c: PageComponents): RouteRecordRaw[] {
@@ -14,6 +15,7 @@ export function createBaseRoutes(c: PageComponents): RouteRecordRaw[] {
       { path: 'redirect/:path(.*)*', component: c.redirect, meta: { business: true, noTag: true } },
     ] },
     ...createAdminRoutes(c.layout,c.admin??{}),
+    ...createIotRoutes(c.layout,c.admin??{}),
     { path: '/session-error', component: c.error, props: { kind: 'session' } },
     { path: '/401', component: c.error, props: { kind: 'denied' } },
     { path: '/404', component: c.error, props: { kind: 'notFound' } },

@@ -277,7 +277,7 @@ public class ThingsModelServiceImpl implements IThingsModelService {
     @Override
     public String getCacheThingsModelByProductId(Long productId){
         if (productId == null) {
-            throw new ServiceException("产品id为空");
+            throw new ServiceException(MessageUtils.message("r09.model.product.required"));
         }
         // redis获取物模型
         Map<String, Object> map = redisCache.getCacheMap(RedisKeyBuilder.buildTSLCacheKey(productId));

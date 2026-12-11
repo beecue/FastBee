@@ -16,6 +16,7 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
   const plugin:Plugin={name:'r08-controlled-client',setup(builder){
     builder.onResolve({filter:/^@\//},args=>{const file=aliases[args.path]??resolve(root,'src',args.path.slice(2));const target=/\.\w+$/.test(file)?file:file+'.ts';return /\/core\/services$/.test(args.path)?{path:pathToFileURL(target).href,external:true}:{path:target};});
     builder.onResolve({filter:/core\/services$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
+    builder.onResolve({filter:/core\/(?:iot-mqtt|iot-sdk)$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/utils\/sanitize$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/^vue$/},args=>({path:args.path,external:true}));
     builder.onResolve({filter:/^vuedraggable$/},args=>({path:args.path,namespace:'controlled-draggable'}));
@@ -25,7 +26,7 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
     builder.onResolve({filter:/^element-plus$/},args=>({path:args.path,namespace:'controlled-message'}));
     builder.onLoad({filter:/.*/,namespace:'controlled-message'},()=>({contents:'export const ElMessageBox={confirm:async()=>{}}; export const ElForm={},ElTree={};',loader:'js'}));
     builder.onResolve({filter:/^echarts\//},args=>({path:args.path,namespace:'controlled-chart'}));
-    builder.onLoad({filter:/.*/,namespace:'controlled-chart'},()=>({contents:'export const PieChart={},TooltipComponent={},LegendComponent={},CanvasRenderer={}; export function use(){} export function init(){return {setOption(){},resize(){},dispose(){}}}',loader:'js'}));
+    builder.onLoad({filter:/.*/,namespace:'controlled-chart'},()=>({contents:'export const PieChart={},LineChart={},BarChart={},GridComponent={},DataZoomComponent={},TooltipComponent={},LegendComponent={},CanvasRenderer={}; export function use(){} export function init(){const chart={options:[],disposed:false,setOption(value){this.options.push(value);},resize(){},dispose(){this.disposed=true;}};(globalThis.__r09Charts??=[]).push(chart);return chart;}',loader:'js'}));
     builder.onResolve({filter:/\.(css|scss)$/},args=>({path:args.path,namespace:'empty-style'}));
     builder.onLoad({filter:/.*/,namespace:'empty-style'},()=>({contents:'',loader:'js'}));
     builder.onLoad({filter:/\.(gif|jpg|png)$/},args=>({contents:'export default '+JSON.stringify('/assets/'+basename(args.path)),loader:'js'}));
@@ -37,24 +38,24 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
     });
   }};
   const output=await build({entryPoints:[resolve(root,'src',filename)],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[plugin],define:{'import.meta.env':JSON.stringify({VITE_APP_BASE_API:'/prod-api',VITE_APP_BAIDU_AK:mapKey})}});
-  const directory=resolve(root,'.checks/r08/modules');await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
+  const directory=resolve(root,'.checks/r10/modules');await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
   return (await import(pathToFileURL(file).href)).default as Component;
 }
 export interface MemoryNode { type:string; text:string; props:Record<string,unknown>; children:MemoryNode[]; parent:MemoryNode|null; }
 function node(type:string,text=''):MemoryNode{return {type,text,props:{},children:[],parent:null};}
 export function textOf(value:MemoryNode):string{return value.text+value.children.map(textOf).join(' ');}
-const rowKey=Symbol('controlled-table-row');
-const TableRow=defineComponent({props:['row'],setup(props,{slots}){provide(rowKey,()=>props.row);return()=>h('div',slots.default?.());}});
+const rowKey=Symbol('controlled-table-row'),rowIndexKey=Symbol('controlled-table-index');
+const TableRow=defineComponent({props:['row','index'],setup(props,{slots}){provide(rowKey,()=>props.row);provide(rowIndexKey,()=>props.index);return()=>h('div',slots.default?.());}});
 function installUi(app:App<MemoryNode>) {
-  for(const name of ['ElForm','ElFormItem','ElButton','ElInput','ElCheckbox','ElAlert','ElEmpty','ElSkeleton','ElResult','ElDescriptions','ElDescriptionsItem','ElTag','ElPopover','ElMenu','ElSubMenu','ElMenuItem','ElDropdown','ElDropdownMenu','ElDropdownItem','ElAvatar','ElIcon','ElBreadcrumb','ElBreadcrumbItem','ElSwitch','ElSelect','ElOption','ElInputNumber','ElTreeSelect','ElDatePicker','ElTimePicker','ElCascader','ElRadioGroup','ElRadio','ElRadioButton','ElCheckboxGroup','ElCheckboxButton','ElSlider','ElRate','ElColorPicker','ElUpload','ElRow','ElCol','ElPagination','ElDivider','ElSpace','ElTooltip','ElImage']) {
-    app.component(name,defineComponent({name,inheritAttrs:false,setup(_,{attrs,slots}){return()=>h(name==='ElButton'?'button':'div',attrs,[String(attrs.label??attrs.title??attrs.description??''),slots.default?.(),slots.reference?.(),slots.extra?.(),slots.footer?.()]);}}));
+  for(const name of ['ElForm','ElFormItem','ElButton','ElInput','ElCheckbox','ElAlert','ElEmpty','ElSkeleton','ElResult','ElDescriptions','ElDescriptionsItem','ElTag','ElPopover','ElMenu','ElSubMenu','ElMenuItem','ElDropdown','ElDropdownMenu','ElDropdownItem','ElAvatar','ElIcon','ElBreadcrumb','ElBreadcrumbItem','ElSwitch','ElSelect','ElOption','ElInputNumber','ElTreeSelect','ElDatePicker','ElTimeSelect','ElTimePicker','ElCascader','ElRadioGroup','ElRadio','ElRadioButton','ElCheckboxGroup','ElCheckboxButton','ElSlider','ElProgress','ElRate','ElColorPicker','ElUpload','ElRow','ElCol','ElPagination','ElDivider','ElSpace','ElTooltip','ElImage']) {
+    app.component(name,defineComponent({name,inheritAttrs:false,setup(_,{attrs,slots}){return()=>h(name==='ElButton'?'button':'div',attrs,[name==='ElButton'?'':String(attrs.label??attrs.title??attrs.description??''),slots.default?.(),slots.reference?.(),slots.extra?.(),slots.footer?.()]);}}));
   }
   for(const name of ['ElDialog','ElDrawer'])app.component(name,defineComponent({props:['modelValue','destroyOnClose'],setup(props,{slots,attrs}){let opened=false;return()=>{opened ||= Boolean(props.modelValue);return h('div',attrs,props.modelValue||opened&&!props.destroyOnClose?[slots.default?.(),slots.footer?.()]:[]);};}}));
   app.component('ElTabs',defineComponent({props:['modelValue'],setup(_,{slots}){return()=>h('div',slots.default?.());}}));
   app.component('ElTabPane',defineComponent({setup(_,{slots,attrs}){return()=>h('div',attrs,slots.default?.());}}));
   const trees=installTreeState(app);
-  app.component('ElTable',defineComponent({props:['data'],setup(props,{slots}){return()=>h('div',(props.data??[]).map((row:unknown,index:number)=>h(TableRow,{row,key:index},slots)));}}));
-  app.component('ElTableColumn',defineComponent({setup(_,{attrs,slots}){const current=inject<()=>Record<string,unknown>>(rowKey,()=>({}));return()=>{const row=current();return h('div',[String(attrs.label??''),slots.default?.({row})??String(row[String(attrs.prop)]??'')]);};}}));
+  app.component('ElTable',defineComponent({props:['data'],setup(props,{slots}){return()=>h('div',(props.data??[]).map((row:unknown,index:number)=>h(TableRow,{row,index,key:index},slots)));}}));
+  app.component('ElTableColumn',defineComponent({setup(_,{attrs,slots}){const current=inject<()=>Record<string,unknown>>(rowKey,()=>({})),index=inject<()=>number>(rowIndexKey,()=>0);return()=>{const row=current();return h('div',[String(attrs.label??''),slots.default?.({row,$index:index()})??String(row[String(attrs.prop)]??'')]);};}}));
   app.directive('loading',{});return trees;
 }
 /** Vue官方内存渲染API：实际挂载/卸载/KeepAlive生命周期，不创建端口或浏览器。 */

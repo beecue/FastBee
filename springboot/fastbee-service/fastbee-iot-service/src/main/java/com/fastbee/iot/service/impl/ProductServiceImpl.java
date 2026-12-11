@@ -197,7 +197,7 @@ public class ProductServiceImpl implements IProductService
             // 产品下必须包含物模型
             int thingsCount=productMapper.thingsCountInProduct(model.getProductId());
             if(thingsCount==0 && model.getDeviceType() !=3){
-                return AjaxResult.error("发布失败，请先添加产品的物模型");
+                return AjaxResult.error(MessageUtils.message("r09.product.publish.models.required"));
             } else if (thingsCount > 0){
                 // 批量更新产品下所有设备的物模型值
                 updateDeviceStatusByProductIdAsync(model.getProductId());

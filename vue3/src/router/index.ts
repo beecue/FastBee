@@ -7,7 +7,7 @@ import { createDynamicRoutes } from './dynamic';
 import type { ViewRegistry } from './dynamic';
 const pages: ViewRegistry = {};
 const imports = import.meta.glob<import('vue').Component>('../views/**/*.vue', { import: 'default' });
-Object.entries(imports).forEach(([path, component]) => { const key = path.replace('../views/', '').replace(/\.vue$/, ''); if (['index','user/profile'].includes(key)||/^(system|monitor|tool)\//.test(key)) pages[key] = component; });
+Object.entries(imports).forEach(([path, component]) => { const key = path.replace('../views/', '').replace(/\.vue$/, ''); if (['index','user/profile'].includes(key)||/^(system|monitor|tool|iot|dataCenter)\//.test(key)) pages[key] = component; });
 pages['system/user/profile/index'] = pages['user/profile']!;
 export function createAppRouter() {
   const router = createRouter({ history: createWebHistory(import.meta.env.BASE_URL), scrollBehavior: (_to, _from, saved) => saved ?? { top: 0 }, routes: createBaseRoutes({
