@@ -38,7 +38,7 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
     });
   }};
   const output=await build({entryPoints:[resolve(root,'src',filename)],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[plugin],define:{'import.meta.env':JSON.stringify({VITE_APP_BASE_API:'/prod-api',VITE_APP_BAIDU_AK:mapKey})}});
-  const directory=resolve(root,'.checks/r10/modules');await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
+  const directory=resolve(root,'.checks/r12/modules');await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
   return (await import(pathToFileURL(file).href)).default as Component;
 }
 export interface MemoryNode { type:string; text:string; props:Record<string,unknown>; children:MemoryNode[]; parent:MemoryNode|null; }

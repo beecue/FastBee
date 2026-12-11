@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "check:types": "vue-tsc --noEmit -p tsconfig.json",
     "build": "vite build",
-    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts tests/r07-admin.test.ts tests/r08-regression.test.ts tests/r09-contract.test.ts tests/r09-behavior.test.ts tests/r10-regression.test.ts",
+    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts tests/r07-admin.test.ts tests/r08-regression.test.ts tests/r09-contract.test.ts tests/r09-behavior.test.ts tests/r10-regression.test.ts tests/r11-sip.test.ts tests/r12-regression.test.ts",
     "check:i18n": "node --import tsx scripts/check-i18n.ts"
   },
   "dependencies": {
@@ -34,7 +34,8 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "codemirror": "5.65.21",
     "mqtt": "4.3.8",
-    "qrcode": "1.5.4"
+    "qrcode": "1.5.4",
+    "element-china-area-data": "4.2.0"
   },
   "devDependencies": {
     "@types/node": "22.14.0",
