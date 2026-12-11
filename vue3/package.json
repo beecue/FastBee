@@ -1,0 +1,44 @@
+{
+  "name": "fastbee-open-vue3",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "packageManager": "npm@10.8.2",
+  "engines": {
+    "node": ">=22.14.0 <25",
+    "npm": ">=10.8.2"
+  },
+  "scripts": {
+    "dev": "vite",
+    "preview": "vite preview",
+    "check:types": "vue-tsc --noEmit -p tsconfig.json",
+    "build": "vite build",
+    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts",
+    "check:i18n": "node --import tsx scripts/check-i18n.ts"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.2",
+    "axios": "1.17.0",
+    "dompurify": "3.4.13",
+    "echarts": "5.5.1",
+    "element-plus": "2.14.1",
+    "pinia": "2.1.7",
+    "vue": "3.5.35",
+    "vue-cropper": "1.1.4",
+    "vue-i18n": "9.14.4",
+    "vue-router": "4.2.5"
+  },
+  "devDependencies": {
+    "@types/node": "22.14.0",
+    "@vitejs/plugin-vue": "5.2.4",
+    "@vue/compiler-sfc": "3.5.35",
+    "@vue/server-renderer": "3.5.35",
+    "esbuild": "0.21.5",
+    "sass": "1.100.0",
+    "tsx": "4.22.3",
+    "typescript": "6.0.3",
+    "vite": "5.4.21",
+    "vue-tsc": "2.2.12"
+  }
+}
