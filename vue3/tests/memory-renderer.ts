@@ -1,6 +1,6 @@
 import { build, type Plugin } from 'esbuild';
 import { parse, compileScript, compileTemplate } from '@vue/compiler-sfc';
-import { createRenderer, defineComponent, h, inject, provide, nextTick, type App, type Component } from 'vue';
+import { createRenderer, markRaw, defineComponent, h, inject, provide, nextTick, type App, type Component } from 'vue';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, dirname, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -15,6 +15,8 @@ let serial=0;
 export async function compileClient(filename:string, mapKey='controlled-key', aliases:Record<string,string>={}):Promise<Component> {
   const plugin:Plugin={name:'r08-controlled-client',setup(builder){
     builder.onResolve({filter:/^@\//},args=>{const file=aliases[args.path]??resolve(root,'src',args.path.slice(2));const target=/\.\w+$/.test(file)?file:file+'.ts';return /\/core\/services$/.test(args.path)?{path:pathToFileURL(target).href,external:true}:{path:target};});
+    // 列表与编辑 SFC 分开编译，共用生产环境的设备版本模块。
+    builder.onResolve({filter:/^\.\/list-version$/},args=>({path:pathToFileURL(resolve(args.resolveDir,'list-version.ts')).href,external:true}));
     builder.onResolve({filter:/core\/services$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/core\/(?:iot-mqtt|iot-sdk)$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/utils\/sanitize$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
@@ -29,6 +31,8 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
     builder.onLoad({filter:/.*/,namespace:'controlled-chart'},()=>({contents:'export const PieChart={},LineChart={},BarChart={},GridComponent={},DataZoomComponent={},TooltipComponent={},LegendComponent={},CanvasRenderer={}; export function use(){} export function init(){const chart={options:[],disposed:false,setOption(value){this.options.push(value);},resize(){},dispose(){this.disposed=true;}};(globalThis.__r09Charts??=[]).push(chart);return chart;}',loader:'js'}));
     builder.onResolve({filter:/\.(css|scss)$/},args=>({path:args.path,namespace:'empty-style'}));
     builder.onLoad({filter:/.*/,namespace:'empty-style'},()=>({contents:'',loader:'js'}));
+    builder.onResolve({filter:/\.svg\?url$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'controlled-svg'}));
+    builder.onLoad({filter:/.*/,namespace:'controlled-svg'},args=>({contents:'export default '+JSON.stringify('/assets/'+basename(args.path)),loader:'js'}));
     builder.onLoad({filter:/\.(gif|jpg|png)$/},args=>({contents:'export default '+JSON.stringify('/assets/'+basename(args.path)),loader:'js'}));
     builder.onLoad({filter:/\.vue$/},async args=>{
       const {descriptor,errors}=parse(await readFile(args.path,'utf8'),{filename:args.path});if(errors.length)throw Error(String(errors));
@@ -38,17 +42,17 @@ export async function compileClient(filename:string, mapKey='controlled-key', al
     });
   }};
   const output=await build({entryPoints:[resolve(root,'src',filename)],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[plugin],define:{'import.meta.env':JSON.stringify({VITE_APP_BASE_API:'/prod-api',VITE_APP_BAIDU_AK:mapKey})}});
-  const directory=resolve(root,'.checks/r12/modules');await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
+  const directory=resolve(root,'.checks/r17/modules',String(process.pid));await mkdir(directory,{recursive:true});const file=resolve(directory,'sfc-'+serial+++'.mjs');await writeFile(file,output.outputFiles[0]!.contents);
   return (await import(pathToFileURL(file).href)).default as Component;
 }
-export interface MemoryNode { type:string; text:string; props:Record<string,unknown>; children:MemoryNode[]; parent:MemoryNode|null; }
-function node(type:string,text=''):MemoryNode{return {type,text,props:{},children:[],parent:null};}
+export interface MemoryNode { type:string; text:string; props:Record<string,unknown>; children:MemoryNode[]; parent:MemoryNode|null; style:Record<string,string|undefined>; }
+function node(type:string,text=''):MemoryNode{return markRaw({type,text,props:{},children:[],parent:null,style:{}});}
 export function textOf(value:MemoryNode):string{return value.text+value.children.map(textOf).join(' ');}
 const rowKey=Symbol('controlled-table-row'),rowIndexKey=Symbol('controlled-table-index');
 const TableRow=defineComponent({props:['row','index'],setup(props,{slots}){provide(rowKey,()=>props.row);provide(rowIndexKey,()=>props.index);return()=>h('div',slots.default?.());}});
 function installUi(app:App<MemoryNode>) {
   for(const name of ['ElForm','ElFormItem','ElButton','ElInput','ElCheckbox','ElAlert','ElEmpty','ElSkeleton','ElResult','ElDescriptions','ElDescriptionsItem','ElTag','ElPopover','ElMenu','ElSubMenu','ElMenuItem','ElDropdown','ElDropdownMenu','ElDropdownItem','ElAvatar','ElIcon','ElBreadcrumb','ElBreadcrumbItem','ElSwitch','ElSelect','ElOption','ElInputNumber','ElTreeSelect','ElDatePicker','ElTimeSelect','ElTimePicker','ElCascader','ElRadioGroup','ElRadio','ElRadioButton','ElCheckboxGroup','ElCheckboxButton','ElSlider','ElProgress','ElRate','ElColorPicker','ElUpload','ElRow','ElCol','ElPagination','ElDivider','ElSpace','ElTooltip','ElImage']) {
-    app.component(name,defineComponent({name,inheritAttrs:false,setup(_,{attrs,slots}){return()=>h(name==='ElButton'?'button':'div',attrs,[name==='ElButton'?'':String(attrs.label??attrs.title??attrs.description??''),slots.default?.(),slots.reference?.(),slots.extra?.(),slots.footer?.()]);}}));
+    app.component(name,defineComponent({name,inheritAttrs:false,setup(_,{attrs,slots}){return()=>h(name==='ElButton'?'button':'div',attrs,[name==='ElButton'?'':String(attrs.label??attrs.title??attrs.description??''),slots.default?.(),slots.title?.(),slots.reference?.(),slots.extra?.(),slots.footer?.()]);}}));
   }
   for(const name of ['ElDialog','ElDrawer'])app.component(name,defineComponent({props:['modelValue','destroyOnClose'],setup(props,{slots,attrs}){let opened=false;return()=>{opened ||= Boolean(props.modelValue);return h('div',attrs,props.modelValue||opened&&!props.destroyOnClose?[slots.default?.(),slots.footer?.()]:[]);};}}));
   app.component('ElTabs',defineComponent({props:['modelValue'],setup(_,{slots}){return()=>h('div',slots.default?.());}}));
@@ -64,7 +68,7 @@ export function mountMemory(component:Component,s:Services,props:Record<string,u
     createElement:type=>node(type),createText:text=>node('#text',text),createComment:text=>node('#comment',text),
     setText:(element,text)=>{element.text=text;},setElementText:(element,text)=>{element.text=text;element.children=[];},
     parentNode:element=>element.parent,nextSibling:element=>{const list=element.parent?.children??[];return list[list.indexOf(element)+1]??null;},
-    patchProp:(element,key,_previous,value)=>{element.props[key]=value;},
+    patchProp:(element,key,_previous,value)=>{element.props[key]=value;if(key==='style'&&value&&typeof value==='object')Object.assign(element.style,value);},
     insert:(element,parent,anchor)=>{if(element.parent){const siblings=element.parent.children;siblings.splice(siblings.indexOf(element),1);}element.parent=parent;const index=anchor?parent.children.indexOf(anchor):-1;parent.children.splice(index<0?parent.children.length:index,0,element);},
     remove:element=>{if(element.parent){const siblings=element.parent.children;siblings.splice(siblings.indexOf(element),1);element.parent=null;}},
   });

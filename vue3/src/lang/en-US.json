@@ -37,7 +37,13 @@
     "error": "Unable to load. Please retry.",
     "forbidden": "You do not have permission to view this data.",
     "closeOthers": "Close other tabs",
-    "closeAll": "Close all tabs"
+    "closeAll": "Close all tabs",
+    "topNav": "Top navigation",
+    "unknownIcon": "Original icon value retained",
+    "documentation": "Documentation",
+    "source": "Source code",
+    "copyIcon": "Select an icon to copy its component example",
+    "invalidJson": "Invalid JSON"
   },
   "auth": {
     "login": "Sign in",

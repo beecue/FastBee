@@ -22,16 +22,20 @@ let nextEpoch = 1;
 export const useMenuStore = defineStore('menus', {
   state: () => ({ entries: [] as MenuEntry[], deferred: [] as string[], source: [] as BackendMenu[], languages: [] as Array<{ language: string; langName: string }> }),
 });
-export interface Tag { path: string; fullPath: string; name: string; title?: string; titleKey?: string; affix: boolean; cache: boolean; }
+export interface Tag { path: string; fullPath: string; name: string; title?: string; titleKey?: string; affix: boolean; cache: boolean; revision?: number; }
 export const useTagsStore = defineStore('tags', {
   state: () => ({ visited: [] as Tag[], revision: 0 }),
-  getters: { cached: state => state.visited.filter(v => v.cache).map(v => pageCacheName(v.path)) },
+  getters: { cached: state => state.visited.filter(v => v.cache).map(v => pageCacheName(v.path, v.revision)) },
   actions: {
     add(route: RouteLocationNormalized) {
       if (!route.meta.business || route.meta.noTag) return;
       const item: Tag = { path: route.path, fullPath: route.fullPath, name: String(route.name ?? ''), title: String(route.meta.title ?? ''), titleKey: route.meta.titleKey as string | undefined, affix: route.meta.affix === true, cache: route.meta.noCache !== true };
       const index = this.visited.findIndex(v => v.path === item.path);
-      if (index < 0) this.visited.push(item); else this.visited[index] = item;
+      if (index < 0) this.visited.push(item); else this.visited[index] = { ...item, revision: this.visited[index]!.revision };
+    },
+    refresh(path: string) {
+      const tag = this.visited.find(v => v.path === path);
+      if (tag) tag.revision = (tag.revision ?? 0) + 1;
     },
     closeOthers(path: string) { this.visited = this.visited.filter(v => v.affix || v.path === path); },
     closeAll() { this.visited = this.visited.filter(v => v.affix); },
@@ -40,13 +44,13 @@ export const useTagsStore = defineStore('tags', {
   },
 });
 export const usePreferencesStore = defineStore('preferences', {
-  state: () => ({ language: 'zh-CN' as Locale, dark: false, collapsed: false, showTags: true, size: 'default' as 'default' | 'small' | 'large' }),
+  state: () => ({ language: 'zh-CN' as Locale, dark: false, collapsed: false, topNav: false, showTags: true, size: 'default' as 'default' | 'small' | 'large' }),
   actions: {
     initialize(storage: StoragePort) {
       this.language = normalizeLocale(storage.getItem('language'));
-      try { const p = JSON.parse(storage.getItem('fastbee.preferences') ?? '{}') as Record<string, unknown>; this.dark = p.dark === true; this.collapsed = p.collapsed === true; this.showTags = p.showTags !== false; this.size = p.size === 'small' || p.size === 'large' ? p.size : 'default'; } catch { /* 无效偏好安全回退。 */ }
+      try { const p = JSON.parse(storage.getItem('fastbee.preferences') ?? '{}') as Record<string, unknown>; this.dark = p.dark === true; this.collapsed = p.collapsed === true; this.topNav = p.topNav === true; this.showTags = p.showTags !== false; this.size = p.size === 'small' || p.size === 'large' ? p.size : 'default'; } catch { /* 无效偏好安全回退。 */ }
     },
-    persist(storage: StoragePort) { storage.setItem('language', this.language); storage.setItem('fastbee.preferences', JSON.stringify({ dark: this.dark, collapsed: this.collapsed, showTags: this.showTags, size: this.size })); },
+    persist(storage: StoragePort) { storage.setItem('language', this.language); storage.setItem('fastbee.preferences', JSON.stringify({ dark: this.dark, collapsed: this.collapsed, topNav: this.topNav, showTags: this.showTags, size: this.size })); },
   },
 });
 export const useDictionaryStore = defineStore('dictionary', { state: () => ({ values: {} as Record<string, DictValue[]> }) });

@@ -19,6 +19,8 @@ async function compile(filename: string): Promise<Component> {
     builder.onResolve({filter:/core\/services$/},args => ({path:pathToFileURL(resolve(args.resolveDir,args.path + '.ts')).href,external:true}));
     builder.onResolve({filter:/\.(?:css|scss)$/},args => ({path:args.path,namespace:'empty-style'}));
     builder.onLoad({filter:/.*/,namespace:'empty-style'},() => ({contents:'',loader:'js'}));
+    builder.onResolve({filter:/\.svg\?url$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'controlled-svg'}));
+    builder.onLoad({filter:/.*/,namespace:'controlled-svg'},args=>({contents:'export default '+JSON.stringify('/assets/'+basename(args.path)),loader:'js'}));
     builder.onLoad({filter:/\.(gif|jpg|png)$/},args => ({contents:'export default ' + JSON.stringify('/assets/' + basename(args.path)),loader:'js'}));
     builder.onLoad({filter:/\.vue$/},async args => {
       const source=await readFile(args.path,'utf8'), {descriptor,errors}=parse(source,{filename:args.path});
@@ -32,7 +34,7 @@ async function compile(filename: string): Promise<Component> {
     });
   }};
   const output=await build({entryPoints:[resolve(root,'src',filename)],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[plugin],define:{'import.meta.env':JSON.stringify({VITE_APP_BASE_API:'/prod-api',VITE_APP_BAIDU_AK:''})}});
-  const folder=resolve(root,'.checks/ssr'); await mkdir(folder,{recursive:true}); const file=resolve(folder,'page-' + serial++ + '.mjs'); await writeFile(file,output.outputFiles[0]!.contents);
+  const folder=resolve(root,'.checks/r17/ssr'); await mkdir(folder,{recursive:true}); const file=resolve(folder,'page-' + serial++ + '.mjs'); await writeFile(file,output.outputFiles[0]!.contents);
   const module: {default:Component}=await import(pathToFileURL(file).href); return module.default;
 }
 for (const language of ['zh-CN','en-US']) {

@@ -4,7 +4,9 @@ import { useRoute } from 'vue-router';
 import { useServices } from '../core/services';
 import { pageCacheName } from '../router/cache';
 defineProps<{ view?: VNode | null }>();
-const s = useServices(), route = useRoute(), name = computed(() => pageCacheName(route.path));
+const s = useServices(), route = useRoute();
+/** 刷新时让旧名退出 include，KeepAlive 只销毁该标签的旧实例。 */
+const name = computed(() => pageCacheName(route.path, s.tags.visited.find(tag => tag.path === route.path)?.revision));
 const wrappers = new Map<string, Component>();
 /** KeepAlive匹配包装组件名；同一个业务组件在不同菜单下保持独立状态。 */
 function wrapper(id: string): Component {

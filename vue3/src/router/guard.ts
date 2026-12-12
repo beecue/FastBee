@@ -1,7 +1,8 @@
 import axios from 'axios';
 import type { Router } from 'vue-router';
 import type { Services } from '../core/services';
-import { safeRedirect, hasAnyPermission, hasAnyRole } from '../utils/security';
+import { allowedRoute } from '../core/navigation';
+import { safeRedirect } from '../utils/security';
 const PUBLIC = ['/login', '/register', '/auth-redirect', '/bind'];
 export function installGuards(router: Router, services: Services) {
   const { user } = services;
@@ -18,8 +19,7 @@ export function installGuards(router: Router, services: Services) {
       const needsResolve = !user.menusReady;
       await services.ensureMenus();
       if (needsResolve) return { path: to.path, query: to.query, hash: to.hash, replace: true };
-      const permissions = to.meta.permissions as string[] | undefined, roles = to.meta.roles as string[] | undefined;
-      if (!hasAnyPermission(user.permissions, permissions ?? []) || !hasAnyRole(user.roles, roles ?? [])) return '/401';
+      if (!allowedRoute(to, user.roles, user.permissions)) return '/401';
       return true;
     } catch (error) {
       if (!user.token) return { path: '/login', query: { redirect: safeRedirect(to.fullPath) } };
@@ -29,5 +29,7 @@ export function installGuards(router: Router, services: Services) {
       return { path: '/session-error', query: { redirect: safeRedirect(to.fullPath) } };
     }
   });
-  router.afterEach(to => { if (user.ready && !user.needChangePwd) services.tags.add(to); });
+  router.afterEach((to, _from, failure) => {
+    if (!failure && user.ready && !user.needChangePwd) services.tags.add(to);
+  });
 }

@@ -37,7 +37,13 @@
     "error": "加载失败，请重试",
     "forbidden": "无权访问此数据",
     "closeOthers": "关闭其他标签",
-    "closeAll": "关闭全部标签"
+    "closeAll": "关闭全部标签",
+    "topNav": "顶部导航",
+    "unknownIcon": "保留原图标值",
+    "documentation": "文档地址",
+    "source": "源码地址",
+    "copyIcon": "选择图标复制组件示例",
+    "invalidJson": "JSON 格式无效"
   },
   "auth": {
     "login": "登录",

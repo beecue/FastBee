@@ -14,13 +14,13 @@ import type { UserInfo, BackendMenu } from '../src/types';
 export interface Reply { status?: number; body: unknown; headers?: Record<string,string>; }
 export type Handler = (config: InternalAxiosRequestConfig) => Reply | Promise<Reply>;
 export function info(needChangePwd = false, permissions = ['*:*:*'], roles = ['admin']): UserInfo { return { code:200,user:{userId:1,userName:'operator',nickName:'Operator'},roles,permissions,needChangePwd }; }
-export function harness(options: { token?: string; storage?: MemoryStorage; guarded?: boolean; permissions?: string[]; roles?: string[]; needChangePwd?: boolean; menus?: BackendMenu[]; components?: Partial<PageComponents>; views?: ViewRegistry } = {}) {
+export function harness(options: { token?: string; storage?: MemoryStorage; guarded?: boolean; permissions?: string[]; roles?: string[]; needChangePwd?: boolean; menus?: BackendMenu[]; components?: Partial<PageComponents>; views?: ViewRegistry; parent?: PageComponents["layout"]; external?: PageComponents["layout"] } = {}) {
   const pinia = createPinia(), storage = options.storage ?? new MemoryStorage(), calls: InternalAxiosRequestConfig[] = [], errors: string[] = [], warnings: string[] = [], saved: string[] = [];
   let closes = 0, loadings = 0;
   if (options.token) storage.setItem(TOKEN_KEY,options.token);
   const Page = defineComponent({ name:'FixturePage',setup:() => () => h('div','Controlled page fixture') });
   const router = createRouter({ history:createMemoryHistory(),routes:createBaseRoutes({ layout:Page,login:Page,register:Page,password:Page,home:Page,profile:Page,error:Page,redirect:Page,...options.components }) });
-  const routes = createDynamicRoutes(router,{ 'fixture/index':Page,...options.views },options.components?.layout??Page,Page,Page);
+  const routes = createDynamicRoutes(router,{ 'fixture/index':Page,...options.views },options.components?.layout??Page,options.parent??Page,options.external??Page);
   const handlers = new Map<string,Handler>([
     ['POST /login',() => ({body:{code:200,token:'session-a'}})], ['GET /getInfo',() => ({body:info(options.needChangePwd,options.permissions,options.roles)})],
     ['GET /getRouters',() => ({body:{code:200,data:options.menus ?? []}})], ['GET /app/language/list',() => ({body:{code:200,rows:[],total:0}})],

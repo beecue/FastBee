@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "check:types": "vue-tsc --noEmit -p tsconfig.json",
     "build": "vite build",
-    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts tests/r07-admin.test.ts tests/r08-regression.test.ts tests/r09-contract.test.ts tests/r09-behavior.test.ts tests/r10-regression.test.ts tests/r11-sip.test.ts tests/r12-regression.test.ts",
+    "test:security": "node --import tsx --test --test-concurrency=1 tests/security.test.ts tests/flows.test.ts tests/render.test.ts tests/r06-regression.test.ts tests/r07-admin.test.ts tests/r08-regression.test.ts tests/r09-contract.test.ts tests/r09-behavior.test.ts tests/r10-regression.test.ts tests/r11-sip.test.ts tests/r12-regression.test.ts tests/r13-regression.test.ts tests/r13-components.test.ts tests/r13-navigation.test.ts tests/r13-menu-query-regression.test.ts tests/r14-regression.test.ts tests/r14-menu.test.ts tests/r15-regression.test.ts tests/r15-query.test.ts tests/r16-regression.test.ts tests/r16-language.test.ts tests/r17-regression.test.ts",
     "check:i18n": "node --import tsx scripts/check-i18n.ts"
   },
   "dependencies": {

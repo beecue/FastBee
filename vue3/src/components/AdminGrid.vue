@@ -6,12 +6,17 @@ import { at,text,type Entity } from '../types/admin';
 import AdminFields from './AdminFields.vue';
 import Pagination from './Pagination.vue';
 import ImagePreview from './ImagePreview.vue';
-const props=defineProps<{model:AdminList;options?:Record<string,Entity[]>;manualLoad?:boolean}>(),s=props.model.s,t=s.t;
+const props=defineProps<{model:AdminList;options?:Record<string,Entity[]>;manualLoad?:boolean;deferLanguageReload?:boolean}>(),s=props.model.s,t=s.t;
 const columnKeys=ref(props.model.definition.columns.filter(column=>!column.hidden).map(column=>column.key));
 const shownColumns=computed(()=>props.model.definition.columns.filter(column=>columnKeys.value.includes(column.key)));
 const data=computed(()=>{const rows=props.model.definition.treeParent?treeRows(props.model.state.rows,props.model.definition.pk,props.model.definition.treeParent):props.model.state.rows;return props.model.definition.localPage?rows.slice((props.model.state.query.pageNum-1)*props.model.state.query.pageSize,props.model.state.query.pageNum*props.model.state.query.pageSize):rows;});
 function display(row:Entity,key:string,dict?:string){const value=at(row,key);return dict?props.model.state.dictionaries[dict]?.find(item=>item.dictValue===text(value))?.dictLabel??text(value):text(value);}
-watch(()=>s.preferences.language,()=>{void props.model.dictionaries();void props.model.load();});
+watch(() => s.preferences.language, () => {
+  // 由页面负责在恢复时检查语言的缓存列表，无需在停用期间发起会被丢弃的请求。
+  if (props.deferLanguageReload) return;
+  void props.model.dictionaries();
+  void props.model.load();
+});
 onMounted(()=>{if(!props.manualLoad)void props.model.load();void props.model.dictionaries();});onActivated(()=>{props.model.resume();void props.model.dictionaries();});onDeactivated(props.model.suspend);onBeforeUnmount(props.model.dispose);
 </script>
 <template><div class="page-grid admin-page"><div class="page-heading"><h1>{{model.definition.literalTitle?model.definition.title:t(model.definition.title)}}</h1><el-button @click="model.load">{{t('app.refresh')}}</el-button></div>
