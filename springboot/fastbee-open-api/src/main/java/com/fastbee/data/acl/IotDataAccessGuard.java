@@ -10,6 +10,7 @@ import com.fastbee.iot.domain.Product;
 import com.fastbee.iot.mapper.DeviceMapper;
 import com.fastbee.iot.mapper.DeviceUserMapper;
 import com.fastbee.iot.mapper.ProductMapper;
+import com.fastbee.iot.model.LogDeviceScope;
 import com.fastbee.iot.security.IotCredentialAccess;
 import org.springframework.stereotype.Component;
 
@@ -51,6 +52,33 @@ public class IotDataAccessGuard {
         if (product != null && !IotCredentialAccess.canManageProduct(currentUser(), product)) {
             throw new ServiceException("无权访问其他租户的产品");
         }
+    }
+
+    /**
+     * 仅全局用户未指定设备 ID 时不限制范围，空集合表示无权查看。
+     * 在开启日志分页前查范围，避免将设备查询误作日志第一页。
+     */
+    public LogDeviceScope visibleLogDevices(Long deviceId) {
+        SysUser user = logViewer();
+        boolean global = isGlobal(user);
+        if (global && deviceId == null) {
+            return null;
+        }
+        return new LogDeviceScope(deviceMapper.selectVisibleLogDeviceIds(
+                global ? null : user.getUserId(), deviceId));
+    }
+
+    /** 仅有编号的日志无法归到某台设备，即使是全局用户也不能按设备 ID 命中。 */
+    public boolean canReadUnassignedLogs(Long deviceId) {
+        return isGlobal(logViewer()) && deviceId == null;
+    }
+
+    private SysUser logViewer() {
+        SysUser user = currentUser();
+        if (user.getUserId() == null) {
+            throw new ServiceException("登录状态已失效，请重新登录");
+        }
+        return user;
     }
 
     private void checkDevice(Device device) {

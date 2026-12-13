@@ -34,12 +34,12 @@ public interface DeviceLogMapper
     public DeviceStatistic selectCategoryLogCount(Device device);
 
     /**
-     * 查询设备监测数据
+     * 查询设备监测数据。命名参数防止 PageHelper 从实体再次推断分页，监测只按 total 截取。
      *
      * @param deviceLog 设备日志
      * @return 设备日志集合
      */
-    public List<MonitorModel> selectMonitorList(DeviceLog deviceLog);
+    public List<MonitorModel> selectMonitorList(@Param("device") DeviceLog deviceLog);
 
     /**
      * 新增设备日志
@@ -92,14 +92,14 @@ public interface DeviceLogMapper
      * @param deviceLog 设备日志
      * @return 设备日志集合
      */
-    public List<DeviceLog> selectDeviceLogList(DeviceLog deviceLog);
+    public List<DeviceLog> selectDeviceLogList(@Param("device") DeviceLog deviceLog);
 
     /**
      * 查询物模型历史数据
      * @param deviceLog 设备日志
      * @return java.util.List<com.fastbee.iot.model.HistoryModel>
      */
-    List<HistoryModel> listHistory(DeviceLog deviceLog);
+    List<HistoryModel> listHistory(@Param("device") DeviceLog deviceLog);
 
     /**
      * 统计设备物模型指令下发数量

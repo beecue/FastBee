@@ -1,10 +1,11 @@
 package com.fastbee.iot.tsdb.service.impl;
 
 import com.baomidou.dynamic.datasource.annotation.DS;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.github.pagehelper.Page;
 import com.fastbee.iot.domain.Device;
 import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.model.*;
+import com.fastbee.iot.tsdb.LogQueryTime;
 import com.fastbee.iot.tsdb.config.InfluxConfig;
 import com.fastbee.iot.tsdb.service.ILogService;
 import com.fastbee.iot.tsdb.model.TdLogDto;
@@ -230,76 +231,76 @@ public class InfluxLogService implements ILogService {
 
     @Override
     public List<DeviceLog> selectDeviceLogList(DeviceLog deviceLog) {
+        Page<DeviceLog> page = ILogService.takeLogPage(deviceLog);
         QueryApi queryApi = influxDBClient.getQueryApi();
-
-        StringBuilder fluxQuery = new StringBuilder();
-        fluxQuery.append("from(bucket: \"").append(influxConfig.getBucket()).append("\") ")
-                .append("|> range(start: 0) ")
-                .append("|> filter(fn: (r) => r._measurement == \"").append(influxConfig.getMeasurement()).append("\") ");
-
-        fluxQuery.append("|> pivot(\n" +
-                "            rowKey:[\"_time\"], \n" +
-                "            columnKey: [\"_field\"], \n" +
-                "            valueColumn: \"_value\"\n" +
-                "        )");
-        fluxQuery.append("|> sort(columns: [\"_time\"], desc: true)")
-                .append("|> group()");
-
-        List<String> filterConditions = new ArrayList<>();
+        List<String> filters = new ArrayList<>();
+        if (!addDeviceFilters(deviceLog, filters)) {
+            page.setTotal(0);
+            return page;
+        }
         if (deviceLog.getIsMonitor() != null) {
-            filterConditions.add("r.isMonitor == " + deviceLog.getIsMonitor());
+            filters.add("r.isMonitor == " + deviceLog.getIsMonitor());
         }
-        if (deviceLog.getSerialNumber() != null && !deviceLog.getSerialNumber().isEmpty()) {
-            filterConditions.add("r.serialNumber == \"" + deviceLog.getSerialNumber() + "\"");
-        }
-        if (deviceLog.getLogType() != null) {
-            filterConditions.add("r.logType == " + deviceLog.getLogType());
-        } else {
-            filterConditions.add("r.logType != 7");
-        }
+        filters.add(deviceLog.getLogType() == null ? "r.logType != 7" : "r.logType == " + deviceLog.getLogType());
+        String imports = "";
         if (deviceLog.getIdentify() != null && !deviceLog.getIdentify().isEmpty()) {
-            filterConditions.add("r.identify =~ /.*" + deviceLog.getIdentify() + ".*/");
+            imports = "import \"strings\"\n";
+            filters.add("strings.containsStr(v: r.identify, substr: " + fluxString(deviceLog.getIdentify()) + ")");
         }
 
-        fluxQuery.append("|> filter(fn: (r) => ");
-        for (int i = 0; i < filterConditions.size(); i++) {
-            if (i > 0) {
-                fluxQuery.append(" and ");
-            }
-            fluxQuery.append(filterConditions.get(i));
-        }
-        fluxQuery.append(") ");
-
-        // 计算偏移量
-        int pageNum = deviceLog.getPageNum();
-        int pageSize = deviceLog.getPageSize();
-        int offset = (pageNum - 1) * pageSize;
-        // 添加分页查询
-        StringBuilder originalQuery = new StringBuilder(fluxQuery);
-        originalQuery.append("|> limit(n: ").append(pageSize).append(", offset: ").append(offset).append(")");
-
-        List<FluxTable> tables = queryApi.query(originalQuery.toString());
-
-        List<DeviceLog> deviceLogList = new ArrayList<>();
-        for (FluxTable table : tables) {
-            for (FluxRecord record : table.getRecords()) {
-                DeviceLog log = new DeviceLog();
-                setDeviceLog(deviceLogList, record, log);
+        String base = imports + logSource(deviceLog)
+                + " |> filter(fn: (r) => " + String.join(" and ", filters) + ") |> group()";
+        long total = queryApi.query(base + " |> map(fn: (r) => ({_value: 1})) |> count()").stream()
+                .flatMap(table -> table.getRecords().stream())
+                .mapToLong(record -> ((Number) record.getValue()).longValue()).sum();
+        page.setTotal(total);
+        if (page.getPageSize() > 0 && page.getStartRow() < total) {
+            String query = base + " |> sort(columns: [\"_time\", \"serialNumber\"], desc: true)"
+                    + " |> limit(n: " + page.getPageSize() + ", offset: " + page.getStartRow() + ")";
+            for (FluxTable table : queryApi.query(query)) {
+                for (FluxRecord record : table.getRecords()) {
+                    setDeviceLog(page, record, new DeviceLog());
+                }
             }
         }
-        return deviceLogList;
+        return page;
+    }
 
-        // 注意：由于使用了 limit 和 offset，这里无法直接获取总记录数，需要额外查询
-//        List<FluxTable> countTables = queryApi.query(fluxQuery.toString());
-//        long total = 0;
-//        if (!countTables.isEmpty() && !countTables.get(0).getRecords().isEmpty()) {
-//            total = countTables.get(0).getRecords().size();
-//        }
-//        // 创建 MyBatis-Plus 的 Page 对象
-//        Page<DeviceLog> page = new Page<>(deviceLog.getPageNum(), deviceLog.getPageSize());
-//        page.setRecords(deviceLogList);
-//        page.setTotal(total);
-//        return page;
+    /** 先按时间读取并恢复字段，三种查询均在分组、排序、计数和截取前按设备过滤。 */
+    private String logSource(DeviceLog query) {
+        String start = query.getBeginTime() == null || query.getBeginTime().isEmpty() ? "0"
+                : Instant.ofEpochMilli(LogQueryTime.epochMillis(query.getBeginTime())).toString();
+        // Flux 的 stop 为开区间，增加 1 纳秒以包含传入的结束时刻。
+        String stop = query.getEndTime() == null || query.getEndTime().isEmpty() ? ""
+                : ", stop: " + Instant.ofEpochMilli(LogQueryTime.epochMillis(query.getEndTime())).plusNanos(1);
+        return "from(bucket: " + fluxString(influxConfig.getBucket()) + ")"
+                + " |> range(start: " + start + stop + ")"
+                + " |> filter(fn: (r) => r._measurement == " + fluxString(influxConfig.getMeasurement()) + ")"
+                + " |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")";
+    }
+
+    private static boolean addDeviceFilters(DeviceLog query, List<String> filters) {
+        LogDeviceScope scope = query.getLogScope();
+        if (scope != null) {
+            if (scope.isEmpty()) {
+                return false;
+            }
+            String ids = scope.deviceIds().stream().map(String::valueOf).collect(Collectors.joining(", "));
+            filters.add("exists r.deviceId and contains(value: r.deviceId, set: [" + ids + "])");
+        }
+        if (query.getDeviceId() != null) {
+            filters.add("exists r.deviceId and r.deviceId == " + query.getDeviceId());
+        }
+        if (query.getSerialNumber() != null && !query.getSerialNumber().isEmpty()) {
+            filters.add("r.serialNumber == " + fluxString(query.getSerialNumber()));
+        }
+        return true;
+    }
+
+    /** 设备编号和标识符只作为 Flux 字符串值，禁用字符串插值。 */
+    private static String fluxString(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("${", "\\${").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\"";
     }
 
     private void setDeviceLog(List<DeviceLog> deviceLogList, FluxRecord record, DeviceLog log) {
@@ -436,72 +437,28 @@ public class InfluxLogService implements ILogService {
 
     @Override
     public List<MonitorModel> selectMonitorList(DeviceLog deviceLog) {
-        QueryApi queryApi = influxDBClient.getQueryApi();
-        StringBuilder fluxQuery = new StringBuilder();
-        fluxQuery.append("from(bucket: \"").append(influxConfig.getBucket()).append("\") ");
-
-        // 处理时间范围
-        if (deviceLog.getBeginTime() != null && !deviceLog.getBeginTime().isEmpty()
-                && deviceLog.getEndTime() != null && !deviceLog.getEndTime().isEmpty()) {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-            try {
-                Date beginDate = sdf.parse(deviceLog.getBeginTime());
-                Date endDate = sdf.parse(deviceLog.getEndTime());
-                // 转换为RFC3339格式时间字符串
-                String startRFC3339 = beginDate.toInstant().toString();
-                String stopRFC3339 = endDate.toInstant().toString();
-
-                fluxQuery.append("|> range(start: ")
-                        .append(startRFC3339)
-                        .append(", stop: ")
-                        .append(stopRFC3339)
-                        .append(") ");
-            } catch (ParseException e) {
-                e.printStackTrace();
-                // 若解析失败，可使用默认时间范围
-                fluxQuery.append("|> range(start: 0) ");
-            }
-        } else {
-            fluxQuery.append("|> range(start: 0) ");
+        List<String> filters = new ArrayList<>();
+        if (!addDeviceFilters(deviceLog, filters)) {
+            return List.of();
         }
-
-        fluxQuery.append("|> filter(fn: (r) => r._measurement == \"").append(influxConfig.getMeasurement()).append("\") ");
-        fluxQuery.append("|> pivot(\n" +
-                "            rowKey:[\"_time\"], \n" +
-                "            columnKey: [\"_field\"], \n" +
-                "            valueColumn: \"_value\"\n" +
-                "        )");
-        fluxQuery.append("|> filter(fn: (r) => r.isMonitor == 1) ");
-
-        List<String> filterConditions = new ArrayList<>();
-        if (deviceLog.getSerialNumber() != null && !deviceLog.getSerialNumber().isEmpty()) {
-            filterConditions.add("r.serialNumber == \"" + deviceLog.getSerialNumber() + "\"");
-        }
+        filters.add("r.isMonitor == 1");
+        String imports = "";
         if (deviceLog.getIdentify() != null && !deviceLog.getIdentify().isEmpty()) {
-            filterConditions.add("r.identify =~ /.*" + deviceLog.getIdentify() + ".*/");
+            imports = "import \"strings\"\n";
+            filters.add("strings.containsStr(v: r.identify, substr: " + fluxString(deviceLog.getIdentify()) + ")");
         }
-
-        if (!filterConditions.isEmpty()) {
-            fluxQuery.append("|> filter(fn: (r) => ");
-            for (int i = 0; i < filterConditions.size(); i++) {
-                if (i > 0) {
-                    fluxQuery.append(" and ");
-                }
-                fluxQuery.append(filterConditions.get(i));
-            }
-            fluxQuery.append(") ");
-        }
-
-        fluxQuery.append("|> sort(columns: [\"_time\"], desc: true) ");
-        fluxQuery.append("|> keep(columns: [\"_value\", \"_time\"]) ");
-
-        List<FluxTable> tables = queryApi.query(fluxQuery.toString());
+        String flux = imports + logSource(deviceLog)
+                + " |> filter(fn: (r) => " + String.join(" and ", filters) + ") |> group()"
+                + " |> sort(columns: [\"_time\", \"serialNumber\"], desc: true)"
+                + (deviceLog.getTotal() > 0 ? " |> limit(n: " + deviceLog.getTotal() + ")" : "")
+                + " |> keep(columns: [\"logValue\", \"_time\"])";
+        List<FluxTable> tables = influxDBClient.getQueryApi().query(flux);
 
         List<MonitorModel> monitorList = new ArrayList<>();
         for (FluxTable table : tables) {
             for (FluxRecord record : table.getRecords()) {
                 MonitorModel model = new MonitorModel();
-                model.setValue((String) record.getValue());
+                model.setValue((String) record.getValueByKey("logValue"));
                 model.setTime(new Date(record.getTime().getEpochSecond() * 1000));
                 monitorList.add(model);
             }
@@ -511,82 +468,25 @@ public class InfluxLogService implements ILogService {
 
     @Override
     public List<HistoryModel> listHistory(DeviceLog deviceLog) {
-        QueryApi queryApi = influxDBClient.getQueryApi();
-
-        StringBuilder fluxQuery = new StringBuilder();
-        fluxQuery.append("from(bucket: \"").append(influxConfig.getBucket()).append("\") ");
-
-        // 处理时间范围
-        if (deviceLog.getBeginTime() != null && !deviceLog.getBeginTime().isEmpty()
-                && deviceLog.getEndTime() != null && !deviceLog.getEndTime().isEmpty()) {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
-            try {
-                Date beginDate = sdf.parse(deviceLog.getBeginTime());
-                Date endDate = sdf.parse(deviceLog.getEndTime());
-                // 转换为RFC3339格式时间字符串
-                String startRFC3339 = beginDate.toInstant().toString();
-                String stopRFC3339 = endDate.toInstant().toString();
-
-                fluxQuery.append("|> range(start: ")
-                        .append(startRFC3339)
-                        .append(", stop: ")
-                        .append(stopRFC3339)
-                        .append(") ");
-            } catch (ParseException e) {
-                e.printStackTrace();
-                // 若解析失败，可使用默认时间范围
-                fluxQuery.append("|> range(start: 0) ");
-            }
-        } else {
-            fluxQuery.append("|> range(start: 0) ");
-        }
-
-        fluxQuery.append("|> filter(fn: (r) => r._measurement == \"").append(influxConfig.getMeasurement()).append("\") ");
-        fluxQuery.append("|> pivot(\n" +
-                "            rowKey:[\"_time\"], \n" +
-                "            columnKey: [\"_field\"], \n" +
-                "            valueColumn: \"_value\"\n" +
-                "        )");
-
-        List<String> filterConditions = new ArrayList<>();
-        if (deviceLog.getSerialNumber() != null && !deviceLog.getSerialNumber().isEmpty()) {
-            filterConditions.add("r.serialNumber == \"" + deviceLog.getSerialNumber() + "\"");
+        List<String> filters = new ArrayList<>();
+        if (!addDeviceFilters(deviceLog, filters)) {
+            return List.of();
         }
         if (deviceLog.getIdentityList() != null && !deviceLog.getIdentityList().isEmpty()) {
-            StringBuilder identityFilter = new StringBuilder("r.identify =~ /^(");
-            for (int i = 0; i < deviceLog.getIdentityList().size(); i++) {
-                if (i > 0) {
-                    identityFilter.append("|");
-                }
-                identityFilter.append(deviceLog.getIdentityList().get(i));
-            }
-            identityFilter.append(")$/");
-            filterConditions.add(identityFilter.toString());
+            String names = deviceLog.getIdentityList().stream().map(InfluxLogService::fluxString)
+                    .collect(Collectors.joining(", "));
+            filters.add("contains(value: r.identify, set: [" + names + "])");
         }
         if (deviceLog.getLogType() != null) {
-            filterConditions.add("r.logType == " + deviceLog.getLogType());
+            filters.add("r.logType == " + deviceLog.getLogType());
         }
-
-        if (!filterConditions.isEmpty()) {
-            fluxQuery.append("|> filter(fn: (r) => ");
-            for (int i = 0; i < filterConditions.size(); i++) {
-                if (i > 0) {
-                    fluxQuery.append(" and ");
-                }
-                fluxQuery.append(filterConditions.get(i));
-            }
-            fluxQuery.append(") ");
-        }
-
-        fluxQuery.append("|> sort(columns: [\"_time\"], desc: true) ");
-
-        // 分页处理
-        int offset = (deviceLog.getPageNum() - 1) * deviceLog.getPageSize();
-        fluxQuery.append("|> limit(n: ").append(deviceLog.getPageSize()).append(", offset: ").append(offset).append(") ");
-
-        fluxQuery.append("|> keep(columns: [\"logValue\", \"_time\", \"identify\"]) ");
-
-        List<FluxTable> tables = queryApi.query(fluxQuery.toString());
+        long offset = (deviceLog.getPageNum() - 1L) * deviceLog.getPageSize();
+        String flux = logSource(deviceLog)
+                + (filters.isEmpty() ? "" : " |> filter(fn: (r) => " + String.join(" and ", filters) + ")")
+                + " |> group() |> sort(columns: [\"_time\", \"serialNumber\"], desc: true)"
+                + " |> limit(n: " + deviceLog.getPageSize() + ", offset: " + offset + ")"
+                + " |> keep(columns: [\"logValue\", \"_time\", \"identify\"])";
+        List<FluxTable> tables = influxDBClient.getQueryApi().query(flux);
 
         List<HistoryModel> historyList = new ArrayList<>();
         for (FluxTable table : tables) {

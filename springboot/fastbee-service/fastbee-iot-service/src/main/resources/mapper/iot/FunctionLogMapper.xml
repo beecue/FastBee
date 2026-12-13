@@ -43,15 +43,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
             <if test="userId != null "> and user_id = #{userId}</if>
             <if test="resultMsg != null  and resultMsg != ''"> and result_msg = #{resultMsg}</if>
             <if test="resultCode != null "> and result_code = #{resultCode}</if>
-            <if test="beginTime != null and beginTime != ''">
-                and date_format(create_time,'%y%m%d') &gt;= date_format(#{beginTime},'%y%m%d')
-            </if>
-            <if test="endTime != null and endTime != ''">
-                and date_format(create_time,'%y%m%d') &lt;= date_format(#{endTime},'%y%m%d')
-            </if>
+            <if test="beginTime != null">and create_time &gt;= #{beginTime}</if>
+            <choose>
+                <when test="endTimeExclusive != null">and create_time &lt; #{endTimeExclusive}</when>
+                <when test="endTime != null">and create_time &lt;= #{endTime}</when>
+            </choose>
             <if test="modelName != null and modelName != ''">and model_name = #{modelName}</if>
         </where>
-        order by create_time DESC
+        order by create_time DESC, id DESC
     </select>
     
     <select id="selectFunctionLogById" parameterType="Long" resultMap="FunctionLogResult">
@@ -190,13 +189,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         model_name as moderName
         from iot_function_log
         <where>
+            <!-- 数据中心以采集时间分组。缺时间的原记录仍可通过日志列表读取。 -->
+            create_time is not null
             <if test="serialNumber != null and serialNumber != ''">
                 and serial_number = #{serialNumber}
             </if>
-            <if test="beginTime != null and endTime != null">
-                and create_time between #{beginTime} and #{endTime}
-            </if>
-            <if test="identifyList != null and identifyList != ''">
+            <if test="beginTime != null">and create_time &gt;= #{beginTime}</if>
+            <if test="endTime != null">and create_time &lt;= #{endTime}</if>
+            <if test="identifyList != null and identifyList.size > 0">
                 and identify in
                 <foreach collection="identifyList" item="identify" open="(" separator="," close=")">
                     #{identify}

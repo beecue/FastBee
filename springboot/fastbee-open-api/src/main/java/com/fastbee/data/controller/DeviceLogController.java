@@ -2,13 +2,14 @@ package com.fastbee.data.controller;
 
 import com.fastbee.common.annotation.Log;
 import com.fastbee.common.core.controller.BaseController;
+import com.fastbee.data.acl.IotDataAccessGuard;
 import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.core.page.TableDataInfo;
 import com.fastbee.common.enums.BusinessType;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.model.HistoryModel;
-import com.fastbee.iot.model.MonitorModel;
+import com.fastbee.iot.model.LogDeviceScope;
 import com.fastbee.iot.service.IDeviceLogService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +34,8 @@ public class DeviceLogController extends BaseController
 {
     @Autowired
     private IDeviceLogService deviceLogService;
+    @Autowired
+    private IotDataAccessGuard dataAccessGuard;
 
     /**
      * 查询设备的监测数据
@@ -42,8 +45,7 @@ public class DeviceLogController extends BaseController
     @GetMapping("/monitor")
     public TableDataInfo monitorList(DeviceLog deviceLog)
     {
-        List<MonitorModel> list = deviceLogService.selectMonitorList(deviceLog);
-        return getDataTable(list);
+        return readLogs(deviceLog, true);
     }
 
     /**
@@ -54,9 +56,24 @@ public class DeviceLogController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(DeviceLog deviceLog)
     {
-        startPage();
-        List<DeviceLog> list = deviceLogService.selectDeviceLogList(deviceLog);
-        return getDataTable(list);
+        return readLogs(deviceLog, false);
+    }
+
+    private TableDataInfo readLogs(DeviceLog deviceLog, boolean monitor) {
+        try {
+            LogDeviceScope visible = dataAccessGuard.visibleLogDevices(deviceLog.getDeviceId());
+            if (visible != null && visible.isEmpty()) {
+                return getDataTable(List.of());
+            }
+            deviceLog.restrictToDevices(visible);
+            if (monitor) {
+                return getDataTable(deviceLogService.selectMonitorList(deviceLog));
+            }
+            startPage();
+            return getDataTable(deviceLogService.selectDeviceLogList(deviceLog));
+        } finally {
+            clearPage();
+        }
     }
 
     /**

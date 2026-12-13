@@ -34,7 +34,7 @@ async function compile(filename: string): Promise<Component> {
     });
   }};
   const output=await build({entryPoints:[resolve(root,'src',filename)],bundle:true,write:false,platform:'node',format:'esm',packages:'external',plugins:[plugin],define:{'import.meta.env':JSON.stringify({VITE_APP_BASE_API:'/prod-api',VITE_APP_BAIDU_AK:''})}});
-  const folder=resolve(root,'.checks/r17/ssr'); await mkdir(folder,{recursive:true}); const file=resolve(folder,'page-' + serial++ + '.mjs'); await writeFile(file,output.outputFiles[0]!.contents);
+  const folder=resolve(root,'.checks/r18/ssr'); await mkdir(folder,{recursive:true}); const file=resolve(folder,'page-' + serial++ + '.mjs'); await writeFile(file,output.outputFiles[0]!.contents);
   const module: {default:Component}=await import(pathToFileURL(file).href); return module.default;
 }
 for (const language of ['zh-CN','en-US']) {

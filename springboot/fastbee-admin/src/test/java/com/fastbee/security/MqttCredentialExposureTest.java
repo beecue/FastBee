@@ -22,6 +22,7 @@ import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.session.Configuration;
 import org.junit.After;
+import org.junit.Before;
 import org.junit.Test;
 
 import java.io.InputStream;
@@ -35,9 +36,19 @@ import static org.mockito.Mockito.*;
 
 public class MqttCredentialExposureTest {
 
+    private TestMessages messages;
+
+    @Before
+    public void prepareMessages() throws Exception {
+        messages = new TestMessages();
+    }
+
     @After
-    public void clearLogin() {
+    public void clearLogin() throws Exception {
         TestSaToken.clear();
+        if (messages != null) {
+            messages.close();
+        }
     }
 
     @Test

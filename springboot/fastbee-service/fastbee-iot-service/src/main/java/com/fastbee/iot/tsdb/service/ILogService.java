@@ -5,6 +5,8 @@ import com.fastbee.iot.domain.DeviceLog;
 
 import com.fastbee.iot.model.*;
 import com.fastbee.iot.tsdb.model.TdLogDto;
+import com.github.pagehelper.Page;
+import com.github.pagehelper.PageHelper;
 
 import java.util.List;
 
@@ -16,6 +18,15 @@ import java.util.List;
  * 开发人: admin
  */
 public interface ILogService {
+
+    /** 显式分页的时序存储接管请求，计数和明细不再经过 PageHelper 的自动分页。 */
+    static Page<DeviceLog> takeLogPage(DeviceLog query) {
+        Page<DeviceLog> request = PageHelper.getLocalPage();
+        PageHelper.clearPage();
+        int number = request == null ? query.getPageNum() : request.getPageNum();
+        int size = request == null ? query.getPageSize() : request.getPageSize();
+        return new Page<>(Math.max(1, number), Math.max(0, size));
+    }
 
     int  createSTable(String database);
 

@@ -115,31 +115,48 @@
         <if test="device.createBy != null and device.createBy != ''"> AND create_by = #{device.createBy}</if>
     </select>
 
+    <sql id="logReadFilters">
+        <if test="device.logScope != null">
+            <choose>
+                <when test="device.logScope.deviceIds.size > 0">
+                    and device_id in
+                    <foreach collection="device.logScope.deviceIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>and 1 = 0</otherwise>
+            </choose>
+        </if>
+        <if test="device.deviceId != null">and device_id = #{device.deviceId}</if>
+        <if test="device.serialNumber != null and device.serialNumber != ''">
+            and serial_number = #{device.serialNumber,typeHandler=com.fastbee.iot.tsdb.IotDbQueryTextHandler}
+        </if>
+        <if test="device.beginTime != null and device.beginTime != ''">
+            <bind name="beginMillis" value="@com.fastbee.iot.tsdb.LogQueryTime@epochMillis(device.beginTime)"/>
+            and time &gt;= #{beginMillis}
+        </if>
+        <if test="device.endTime != null and device.endTime != ''">
+            <bind name="endMillis" value="@com.fastbee.iot.tsdb.LogQueryTime@epochMillis(device.endTime)"/>
+            and time &lt;= #{endMillis}
+        </if>
+    </sql>
+
     <select id="selectMonitorList" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="MonitorResult">
         SELECT log_value FROM root.ln.device_log
         <where>
-            is_monitor = 1
-            <if test="device.serialNumber != null and device.serialNumber != ''">
-                AND serial_number = '${device.serialNumber}'
-            </if>
+            <include refid="logReadFilters"/>
+            and is_monitor = 1
             <if test="device.identify != null and device.identify != ''">
-                AND identify LIKE '${device.identify}'
-            </if>
-            <if test="device.beginTime != null and device.endTime != null">
-                AND time <![CDATA[ >= ]]> ${device.beginTime} and time <![CDATA[ <= ]]> ${device.endTime}
+                AND identify LIKE #{device.identify,typeHandler=com.fastbee.iot.tsdb.IotDbQueryTextHandler}
             </if>
         </where>
         ORDER BY time DESC
         LIMIT #{device.total}
     </select>
 
-    <select id="selectDeviceLogList" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="DeviceLogResult">
-        SELECT log_type, log_value, device_id, device_name, identify, create_by, is_monitor, mode, tenant_id, remark, model_name
-        FROM root.ln.device_log
+    <sql id="deviceLogListWhere">
         <where>
-            <if test="device.serialNumber != null and device.serialNumber != ''">
-                and serial_number = #{device.serialNumber}
-            </if>
+            <include refid="logReadFilters"/>
             <if test="device.isMonitor != null">
                 AND is_monitor = #{device.isMonitor}
             </if>
@@ -150,10 +167,26 @@
                 AND log_type != 7
             </if>
             <if test="device.identify != null and device.identify != ''">
-                AND identify LIKE '${device.identify}'
+                <bind name="identifyPattern" value="'%' + device.identify + '%'"/>
+                AND identify LIKE #{identifyPattern,typeHandler=com.fastbee.iot.tsdb.IotDbQueryTextHandler}
             </if>
-        </where>
-        ORDER BY time DESC limit #{page.pageSize} offset #{page.pageNum}
+        </where>    </sql>
+
+    <!-- 聚合结果可能带有 Time 列，按别名读取计数，避免将时间当作总数。 -->
+    <resultMap id="LogCountResult" type="java.lang.Long">
+        <result column="total" javaType="java.lang.Long"/>
+    </resultMap>
+
+    <select id="countDeviceLogs" resultMap="LogCountResult">
+        SELECT count(log_type) AS total FROM root.ln.device_log
+        <include refid="deviceLogListWhere"/>
+    </select>
+
+    <select id="selectDeviceLogList" resultMap="DeviceLogResult">
+        SELECT log_type, log_value, device_id, device_name, serial_number, identify, create_by, is_monitor, mode, tenant_id, remark
+        FROM root.ln.device_log
+        <include refid="deviceLogListWhere"/>
+        ORDER BY time DESC LIMIT #{limit} OFFSET #{rowOffset}
     </select>
 
     <select id="selectEventLogList" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="DeviceLogResult">
@@ -182,16 +215,11 @@
         identify
         FROM root.ln.device_log
         <where>
-            <if test="device.serialNumber != null and device.serialNumber != ''">
-                and serial_number = '${device.serialNumber}'
-            </if>
-            <if test="device.beginTime != null and device.beginTime != '' and device.endTime != null and device.endTime != ''">
-                and time <![CDATA[ >= ]]> ${device.beginTime} and time <![CDATA[ <= ]]> ${device.endTime}
-            </if>
+            <include refid="logReadFilters"/>
             <if test="device.identityList != null and device.identityList.size > 0">
                 and identify in
                 <foreach collection="device.identityList" item="identify" open="(" separator="," close=")">
-                    '${identify}'
+                    #{identify,typeHandler=com.fastbee.iot.tsdb.IotDbQueryTextHandler}
                 </foreach>
             </if>
             <if test="device.logType != null">

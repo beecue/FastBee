@@ -1,3 +1,4 @@
+import type { Entity } from '../types/admin';
 import type { HttpClient } from '../utils/request';
 import type { ApiResult, BackendMenu, CaptchaResult, Credentials, DeviceStatistics, DeviceSummary, DictValue, LoginResult, Notice, PageResult, PasswordInput, ProfileResult, Registration, ServerInfo, User, UserInfo, WeChatParameters } from '../types';
 export function createApi(http: HttpClient) {
@@ -26,6 +27,8 @@ export function createApi(http: HttpClient) {
     unbindWeChat: (data: { password: string; verifyType: number; userPhone: string; smsCode: string }) => http.request<ApiResult>({ url: '/wechat/cancelBind', method: 'POST', data }),
     bindingMessage: (wxBindMsgId: string) => get<ApiResult>('/wechat/getWxBindMsg', { wxBindMsgId }),
     statistics: () => get<ApiResult<DeviceStatistics>>('/iot/device/statistic'),
+    // 设备上报与功能下发属于两套日志，分页参数和读取权限不同。
+    deviceLogs: (pageNum: number, pageSize: number) => get<PageResult<Entity>>('/iot/deviceLog/list', { pageNum, pageSize }),
     devices: () => get<PageResult<DeviceSummary>>('/iot/device/all'),
     notices: (params: Record<string, unknown> = { pageNum: 1, pageSize: 6 }) => get<PageResult<Notice>>('/system/notice/list', params),
     notice: (id: string | number) => get<ApiResult<Notice>>(`/system/notice/${encodeURIComponent(String(id))}`),

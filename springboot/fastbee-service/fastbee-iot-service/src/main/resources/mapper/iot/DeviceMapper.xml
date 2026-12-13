@@ -4,6 +4,21 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.fastbee.iot.mapper.DeviceMapper">
 
+    <select id="selectVisibleLogDeviceIds" resultType="java.lang.Long">
+        select d.device_id
+        from iot_device d
+        where (d.del_flag is null or d.del_flag != '2')
+        <if test="viewerId != null">
+            and (d.user_id = #{viewerId} or d.tenant_id = #{viewerId}
+                or exists (
+                    select 1 from iot_device_user u
+                    where u.device_id = d.device_id and u.user_id = #{viewerId}
+                      and (u.del_flag is null or u.del_flag != '2')
+                ))
+        </if>
+        <if test="deviceId != null">and d.device_id = #{deviceId}</if>
+    </select>
+
     <resultMap type="com.fastbee.iot.domain.Device" id="DeviceResult">
         <result property="deviceId"    column="device_id"    />
         <result property="deviceName"    column="device_name"    />

@@ -1,6 +1,10 @@
 package com.fastbee.iot.domain;
 
+import com.fastbee.iot.model.LogDeviceScope;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.AccessLevel;
+import lombok.Setter;
 import com.fastbee.iot.model.ThingsModelItem.*;
 import com.fastbee.iot.model.ThingsModels.ThingsModelValueItemDto;
 import lombok.Data;
@@ -28,6 +32,16 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class DeviceLog extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
+
+    /** 服务端查询范围，不接受请求绑定，也不写入日志。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    @Setter(AccessLevel.NONE)
+    private transient LogDeviceScope logScope;
+
+    public void restrictToDevices(LogDeviceScope scope) {
+        this.logScope = scope;
+    }
 
     @Excel(name = "时间戳")
     @JsonFormat(shape = JsonFormat.Shape.STRING, pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")

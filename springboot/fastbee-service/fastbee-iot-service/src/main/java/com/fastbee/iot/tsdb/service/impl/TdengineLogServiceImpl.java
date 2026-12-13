@@ -86,6 +86,9 @@ public class TdengineLogServiceImpl implements ILogService {
      */
     @Override
     public List<DeviceLog> selectDeviceLogList(DeviceLog deviceLog) {
+        if (requiresDeviceId(deviceLog)) {
+            return List.of();
+        }
         return tDDeviceLogMapper.selectDeviceLogList(dbName, deviceLog);
     }
 
@@ -108,6 +111,9 @@ public class TdengineLogServiceImpl implements ILogService {
      */
     @Override
     public List<MonitorModel> selectMonitorList(DeviceLog deviceLog) {
+        if (requiresDeviceId(deviceLog)) {
+            return List.of();
+        }
         if (deviceLog.getIdentify() != null) {
             deviceLog.setIdentify("%" + deviceLog.getIdentify() + "%");
         }
@@ -125,6 +131,9 @@ public class TdengineLogServiceImpl implements ILogService {
 
     @Override
     public List<HistoryModel> listHistory(DeviceLog deviceLog) {
+        if (requiresDeviceId(deviceLog)) {
+            return List.of();
+        }
         List<HistoryModel> historyModelList = tDDeviceLogMapper.listHistory(dbName, deviceLog);
         for (HistoryModel historyModel : historyModelList) {
             historyModel.setTime(DateUtils.dateRemoveMs(historyModel.getTime()));
@@ -137,4 +146,8 @@ public class TdengineLogServiceImpl implements ILogService {
         return tDDeviceLogMapper.countThingsModelInvoke(dbName, dataCenterParam);
     }
 
+    /** 当前超级表只存编号与租户，无法按稳定 ID 取数。 */
+    private boolean requiresDeviceId(DeviceLog query) {
+        return query.getLogScope() != null || query.getDeviceId() != null;
+    }
 }

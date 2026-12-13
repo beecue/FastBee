@@ -20,6 +20,9 @@ import java.util.Set;
 @Repository
 public interface DeviceMapper
 {
+    /** 先查当前可见设备，历史编号只在日志表过滤。 */
+    List<Long> selectVisibleLogDeviceIds(@Param("viewerId") Long viewerId, @Param("deviceId") Long deviceId);
+
     /**
      * 查询设备
      *

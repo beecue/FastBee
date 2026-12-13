@@ -2,7 +2,6 @@ package com.fastbee.mqtt.service.impl;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
-import com.fastbee.common.constant.FastBeeConstant;
 import com.fastbee.common.core.mq.DeviceReportBo;
 import com.fastbee.common.core.mq.MQSendMessageBo;
 import com.fastbee.common.core.mq.message.DeviceData;
@@ -11,7 +10,7 @@ import com.fastbee.common.core.mq.message.InstructionsMessage;
 import com.fastbee.common.core.mq.message.MqttBo;
 import com.fastbee.common.core.mq.ota.OtaUpgradeBo;
 import com.fastbee.common.core.protocol.modbus.ModbusCode;
-import com.fastbee.common.core.redis.RedisCache;
+import com.fastbee.common.core.redis.MqttMessageCounter;
 import com.fastbee.common.core.thingsModel.ThingsModelSimpleItem;
 import com.fastbee.common.enums.DeviceStatus;
 import com.fastbee.common.enums.FunctionReplyStatus;
@@ -90,7 +89,7 @@ public class MqttMessagePublishImpl implements IMqttMessagePublish {
     private RuleProcess ruleProcess;
 
     @Resource
-    private RedisCache redisCache;
+    private MqttMessageCounter mqttMessageCounter;
 
     @Override
     public InstructionsMessage buildMessage(DeviceDownMessage downMessage, TopicType type) {
@@ -214,8 +213,7 @@ public class MqttMessagePublishImpl implements IMqttMessagePublish {
     }
     public void publish(String topic, byte[] pushMessage, FunctionLog log) {
         try {
-            redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_SEND_TOTAL, -1L);
-            redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_SEND_TODAY, 60 * 60 * 24);
+            mqttMessageCounter.sent();
             mqttClient.publish(pushMessage, topic, false, 0);
             if (null != log) {
                 //存储服务下发成功

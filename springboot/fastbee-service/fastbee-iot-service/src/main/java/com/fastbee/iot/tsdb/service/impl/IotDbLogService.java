@@ -1,7 +1,7 @@
 package com.fastbee.iot.tsdb.service.impl;
 
 import com.baomidou.dynamic.datasource.annotation.DS;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.github.pagehelper.Page;
 import com.fastbee.iot.domain.Device;
 import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.mapper.IotDbLogMapper;
@@ -71,10 +71,13 @@ public class IotDbLogService implements ILogService {
 
     @Override
     public List<DeviceLog> selectDeviceLogList(DeviceLog deviceLog) {
-        if (deviceLog.getIdentify() != null) {
-            deviceLog.setIdentify("%" + deviceLog.getIdentify() + "%");
+        Page<DeviceLog> page = ILogService.takeLogPage(deviceLog);
+        Long total = iotDbLogMapper.countDeviceLogs(deviceLog);
+        page.setTotal(total == null ? 0 : total);
+        if (page.getPageSize() > 0 && page.getStartRow() < page.getTotal()) {
+            page.addAll(iotDbLogMapper.selectDeviceLogList(deviceLog, page.getPageSize(), page.getStartRow()));
         }
-        return iotDbLogMapper.selectDeviceLogList(deviceLog);
+        return page;
     }
 
 //    @Override

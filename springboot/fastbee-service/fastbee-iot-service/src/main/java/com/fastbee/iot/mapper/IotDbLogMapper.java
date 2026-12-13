@@ -35,7 +35,11 @@ public interface IotDbLogMapper {
     /***
      * 日志列表
      */
-    List<DeviceLog> selectDeviceLogList(@Param("device") DeviceLog deviceLog);
+    Long countDeviceLogs(@Param("device") DeviceLog deviceLog);
+
+    List<DeviceLog> selectDeviceLogList(@Param("device") DeviceLog deviceLog,
+                                        @Param("limit") int limit, @Param("rowOffset") long rowOffset);
+
     List<DeviceLog> selectEventLogList(@Param("device") DeviceLog deviceLog);
 
     List<HistoryModel> listHistory(@Param("device") DeviceLog deviceLog);

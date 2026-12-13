@@ -38,17 +38,39 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select log_id, log_type, log_value, device_id, device_name,serial_number, identify, create_by, is_monitor,mode, user_id, user_name, tenant_id, tenant_name, create_time, remark from iot_device_log
     </sql>
 
-    <select id="selectMonitorList" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="MonitorResult">
+    <sql id="logReadFilters">
+        <if test="device.logScope != null">
+            <choose>
+                <when test="device.logScope.deviceIds.size > 0">
+                    and device_id in
+                    <foreach collection="device.logScope.deviceIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                </when>
+                <otherwise>and 1 = 0</otherwise>
+            </choose>
+        </if>
+        <if test="device.deviceId != null">and device_id = #{device.deviceId}</if>
+        <if test="device.serialNumber != null and device.serialNumber != ''">
+            and serial_number = #{device.serialNumber}
+        </if>
+        <if test="device.beginTime != null and device.beginTime != ''">
+            and create_time &gt;= #{device.beginTime}
+        </if>
+        <if test="device.endTime != null and device.endTime != ''">
+            and create_time &lt;= #{device.endTime}
+        </if>
+    </sql>
+
+    <select id="selectMonitorList" resultMap="MonitorResult">
         select log_value, create_time from iot_device_log
         <where>
-            <if test="1==1"> and is_monitor=1</if>
-            <if test="identify != null and identify != ''"> and identify = #{identify}</if>
-            <if test="deviceId != null and deviceId !=0"> and device_id = #{deviceId}</if>
-            <if test="serialNumber != null and serialNumber !=''"> and serial_number = #{serialNumber}</if>
-            <if test="beginTime != null and beginTime != '' and endTime != null and endTime != ''"> and create_time between #{beginTime} and #{endTime}</if>
+            <include refid="logReadFilters"/>
+            and is_monitor=1
+            <if test="device.identify != null and device.identify != ''"> and identify = #{device.identify}</if>
         </where>
-        order by create_time desc
-        limit #{total}
+        order by create_time desc, log_id desc
+        limit #{device.total}
     </select>
 
 
@@ -182,38 +204,34 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         delete from iot_device_log where serial_number = #{deviceNumber}
     </delete>
 
-    <select id="selectDeviceLogList" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="DeviceLogResult">
+    <select id="selectDeviceLogList" resultMap="DeviceLogResult">
         <include refid="selectDeviceLogVo"/>
         <where>
-            <if test="isMonitor != null"> and is_monitor = #{isMonitor}</if>
-            <if test="deviceId != null and deviceId !=0"> and device_id = #{deviceId}</if>
-            <if test="serialNumber != null and serialNumber !=''"> and serial_number = #{serialNumber}</if>
-            <if test="logType != null "> and log_type = #{logType}</if>
-            <if test="identify != null  and identify != ''"> and identify like concat('%', #{identify}, '%')</if>
+            <include refid="logReadFilters"/>
+            <if test="device.isMonitor != null"> and is_monitor = #{device.isMonitor}</if>
+            <if test="device.logType != null "> and log_type = #{device.logType}</if>
+            <if test="device.identify != null  and device.identify != ''"> and identify like concat('%', #{device.identify}, '%')</if>
         </where>
-        order by create_time desc
+        order by create_time desc, log_id desc
     </select>
 
-    <select id="listHistory" parameterType="com.fastbee.iot.domain.DeviceLog" resultMap="HistoryResult">
+    <select id="listHistory" resultMap="HistoryResult">
         select log_value,
         create_time,
         identify
         from iot_device_log
         <where>
-            <if test="serialNumber != null and serialNumber != ''">
-                and serial_number = #{serialNumber}
-            </if>
-            <if test="beginTime != null and beginTime != '' and endTime != null and endTime != ''">
-                and create_time between #{beginTime} and #{endTime}
-            </if>
-            <if test="identityList != null and identityList != ''">
+            <!-- 数据中心以采集时间分组。缺时间的原记录仍可通过日志列表读取。 -->
+            create_time is not null
+            <include refid="logReadFilters"/>
+            <if test="device.identityList != null and device.identityList.size > 0">
                 and identify in
-                <foreach collection="identityList" item="identify" open="(" separator="," close=")">
+                <foreach collection="device.identityList" item="identify" open="(" separator="," close=")">
                     #{identify}
                 </foreach>
             </if>
-            <if test="logType != null">
-                and log_type = #{logType}
+            <if test="device.logType != null">
+                and log_type = #{device.logType}
             </if>
         </where>
         order by create_time desc

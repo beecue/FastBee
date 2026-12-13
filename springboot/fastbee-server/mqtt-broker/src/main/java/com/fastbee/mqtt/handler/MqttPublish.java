@@ -2,6 +2,7 @@ package com.fastbee.mqtt.handler;
 
 import com.fastbee.common.constant.FastBeeConstant;
 import com.fastbee.common.core.mq.DeviceReportBo;
+import com.fastbee.common.core.redis.MqttMessageCounter;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.enums.ServerType;
 import com.fastbee.common.utils.DateUtils;
@@ -48,6 +49,8 @@ public class MqttPublish implements MqttHandler {
     @Resource
     private RedisCache redisCache;
     @Resource
+    private MqttMessageCounter mqttMessageCounter;
+    @Resource
     private IDeviceReportMessageService deviceReportMessageService;
 
     @Resource
@@ -87,8 +90,7 @@ public class MqttPublish implements MqttHandler {
             /*推送到MQ处理*/
             sendToMQ(publishMessage);
             /*累计接收消息数*/
-            redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_RECEIVE_TOTAL, -1L);
-            redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_RECEIVE_TODAY, 60 * 60 * 24);
+            mqttMessageCounter.received();
         }
     }
 

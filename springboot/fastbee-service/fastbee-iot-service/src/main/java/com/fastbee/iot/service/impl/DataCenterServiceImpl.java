@@ -7,6 +7,7 @@ import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.model.*;
 import com.fastbee.iot.model.ThingsModelItem.ThingsModel;
 import com.fastbee.iot.service.*;
+import com.fastbee.iot.tsdb.LogQueryTime;
 import com.fastbee.iot.tsdb.service.ILogService;
 import org.apache.commons.collections4.CollectionUtils;
 import org.springframework.stereotype.Service;
@@ -36,10 +37,16 @@ public class DataCenterServiceImpl implements DataCenterService {
 
 
     @Override
-    public List<JSONObject> deviceHistory(DeviceHistoryParam deviceHistoryParam) {
+    public List<JSONObject> deviceHistory(DeviceHistoryParam deviceHistoryParam, LogDeviceScope scope) {
+        if (scope != null && scope.isEmpty()) {
+            return List.of();
+        }
         List<JSONObject> resultList = new ArrayList<>();
         List<DeviceHistoryParam.IdentifierVO> identifierVOList = new ArrayList<>();
         if (CollectionUtils.isEmpty(deviceHistoryParam.getIdentifierList())) {
+            if (deviceHistoryParam.getDeviceId() == null) {
+                return resultList;
+            }
             List<ThingsModel> list = deviceService.listThingsModel(deviceHistoryParam.getDeviceId());
             for (ThingsModel thingsModel : list) {
                 DeviceHistoryParam.IdentifierVO identifierVO = new DeviceHistoryParam.IdentifierVO();
@@ -55,18 +62,19 @@ public class DataCenterServiceImpl implements DataCenterService {
         }
         List<String> identifierList = identifierVOList.stream().map(DeviceHistoryParam.IdentifierVO::getIdentifier).collect(Collectors.toList());
         deviceHistoryParam.setIdentifierList(identifierVOList);
-        List<HistoryModel> historyModelList = this.queryDeviceHistory(deviceHistoryParam);
+        List<HistoryModel> historyModelList = this.queryDeviceHistory(deviceHistoryParam, scope);
         historyModelList.sort(Comparator.comparing(HistoryModel::getTime));
         return this.handleData(identifierList, historyModelList);
     }
 
-    @Override
-    public List<HistoryModel> queryDeviceHistory(DeviceHistoryParam deviceHistoryParam) {
+    private List<HistoryModel> queryDeviceHistory(DeviceHistoryParam deviceHistoryParam, LogDeviceScope scope) {
         List<HistoryModel> historyModelList = new ArrayList<>();
         List<DeviceHistoryParam.IdentifierVO> identifierVOList = deviceHistoryParam.getIdentifierList();
         List<String> propertyIdentifierList = identifierVOList.stream().filter(t -> 1 == t.getType()).map(DeviceHistoryParam.IdentifierVO::getIdentifier).collect(Collectors.toList());
         if (CollectionUtils.isNotEmpty(propertyIdentifierList)) {
             DeviceLog deviceLog = new DeviceLog();
+            deviceLog.restrictToDevices(scope);
+            deviceLog.setDeviceId(deviceHistoryParam.getDeviceId());
             deviceLog.setIdentityList(propertyIdentifierList);
             deviceLog.setSerialNumber(deviceHistoryParam.getSerialNumber());
             deviceLog.setBeginTime(deviceHistoryParam.getBeginTime());
@@ -75,17 +83,24 @@ public class DataCenterServiceImpl implements DataCenterService {
             historyModelList.addAll(historyModelList1);
         }
         List<String> functionIdentifierList = identifierVOList.stream().filter(t -> 2 == t.getType()).map(DeviceHistoryParam.IdentifierVO::getIdentifier).collect(Collectors.toList());
-        if (CollectionUtils.isNotEmpty(functionIdentifierList)) {
+        // 服务日志只有写入时的编号，不能与当前设备或某台指定设备关联。
+        if (scope == null && deviceHistoryParam.getDeviceId() == null && CollectionUtils.isNotEmpty(functionIdentifierList)) {
             FunctionLogVO functionLogVO = new FunctionLogVO();
             functionLogVO.setIdentifyList(functionIdentifierList);
             functionLogVO.setSerialNumber(deviceHistoryParam.getSerialNumber());
-            functionLogVO.setBeginTime(DateUtils.dateTime(DateUtils.YY_MM_DD_HH_MM_SS, deviceHistoryParam.getBeginTime()));
-            functionLogVO.setEndTime(DateUtils.dateTime(DateUtils.YY_MM_DD_HH_MM_SS, deviceHistoryParam.getEndTime()));
+            if (deviceHistoryParam.getBeginTime() != null && !deviceHistoryParam.getBeginTime().isBlank()) {
+                functionLogVO.setBeginTime(new Date(LogQueryTime.epochMillis(deviceHistoryParam.getBeginTime())));
+            }
+            if (deviceHistoryParam.getEndTime() != null && !deviceHistoryParam.getEndTime().isBlank()) {
+                functionLogVO.setEndTime(new Date(LogQueryTime.epochMillis(deviceHistoryParam.getEndTime())));
+            }
             historyModelList.addAll(functionLogService.listHistory(functionLogVO));
         }
         List<String> eventIdentifierList = identifierVOList.stream().filter(t -> 3 == t.getType()).map(DeviceHistoryParam.IdentifierVO::getIdentifier).collect(Collectors.toList());
         if (CollectionUtils.isNotEmpty(eventIdentifierList)) {
             DeviceLog eventLog = new DeviceLog();
+            eventLog.restrictToDevices(scope);
+            eventLog.setDeviceId(deviceHistoryParam.getDeviceId());
             eventLog.setIdentityList(eventIdentifierList);
             eventLog.setSerialNumber(deviceHistoryParam.getSerialNumber());
             eventLog.setBeginTime(deviceHistoryParam.getBeginTime());

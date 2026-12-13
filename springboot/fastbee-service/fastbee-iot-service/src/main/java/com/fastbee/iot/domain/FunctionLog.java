@@ -1,12 +1,16 @@
 package com.fastbee.iot.domain;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Builder;
 import lombok.Data;
+import lombok.AccessLevel;
+import lombok.Setter;
 import lombok.EqualsAndHashCode;
 import org.apache.commons.lang3.builder.ToStringBuilder;
 import org.apache.commons.lang3.builder.ToStringStyle;
 import com.fastbee.common.annotation.Excel;
+import com.fastbee.common.utils.DateUtils;
 import com.fastbee.common.core.domain.BaseEntity;
 
 import java.util.Date;
@@ -25,6 +29,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public class FunctionLog
 {
     private static final long serialVersionUID = 1L;
+
+    /** 仅接收查询条件，服务表没有可据此匹配的设备 ID。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    private transient Long deviceId;
 
     /** 设备日志ID */
     @Schema(description = "设备日志ID")
@@ -113,6 +122,17 @@ public class FunctionLog
     /** 创建时间 */
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private Date endTime;
+
+    /** 仅由查询表单的纯日期结束值生成，显式时刻和内部调用沿用 endTime。 */
+    @JsonIgnore
+    @Schema(hidden = true)
+    @Setter(AccessLevel.NONE)
+    private transient Date endTimeExclusive;
+
+    public void includeEndDay(Date day) {
+        this.endTimeExclusive = DateUtils.addDays(day, 1);
+    }
+
     private List<Long> list;
     /** 备注 */
     private String remark;

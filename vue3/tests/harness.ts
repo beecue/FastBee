@@ -19,7 +19,7 @@ export function harness(options: { token?: string; storage?: MemoryStorage; guar
   let closes = 0, loadings = 0;
   if (options.token) storage.setItem(TOKEN_KEY,options.token);
   const Page = defineComponent({ name:'FixturePage',setup:() => () => h('div','Controlled page fixture') });
-  const router = createRouter({ history:createMemoryHistory(),routes:createBaseRoutes({ layout:Page,login:Page,register:Page,password:Page,home:Page,profile:Page,error:Page,redirect:Page,...options.components }) });
+  const router = createRouter({ history:createMemoryHistory(),routes:createBaseRoutes({ layout:Page,bigScreen:Page,login:Page,register:Page,password:Page,home:Page,profile:Page,error:Page,redirect:Page,...options.components }) });
   const routes = createDynamicRoutes(router,{ 'fixture/index':Page,...options.views },options.components?.layout??Page,options.parent??Page,options.external??Page);
   const handlers = new Map<string,Handler>([
     ['POST /login',() => ({body:{code:200,token:'session-a'}})], ['GET /getInfo',() => ({body:info(options.needChangePwd,options.permissions,options.roles)})],

@@ -4,6 +4,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.StringUtils;
+import com.fastbee.data.acl.IotDataAccessGuard;
 import com.fastbee.iot.model.DataCenterParam;
 import com.fastbee.iot.model.DeviceHistoryParam;
 import com.fastbee.iot.model.ThingsModelLogCountVO;
@@ -31,6 +32,8 @@ public class DataCenterController {
 
     @Resource
     private DataCenterService dataCenterService;
+    @Resource
+    private IotDataAccessGuard dataAccessGuard;
 
     /**
      * 查询设备物模型的历史数据
@@ -45,7 +48,8 @@ public class DataCenterController {
         if (StringUtils.isEmpty(deviceHistoryParam.getSerialNumber())) {
             return AjaxResult.error(MessageUtils.message("please.select.device"));
         }
-        List<JSONObject> jsonObject = dataCenterService.deviceHistory(deviceHistoryParam);
+        List<JSONObject> jsonObject = dataCenterService.deviceHistory(deviceHistoryParam,
+                dataAccessGuard.visibleLogDevices(deviceHistoryParam.getDeviceId()));
         return AjaxResult.success(jsonObject);
     }
 

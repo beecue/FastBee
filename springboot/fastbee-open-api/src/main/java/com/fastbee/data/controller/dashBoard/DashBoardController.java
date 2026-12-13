@@ -2,6 +2,7 @@ package com.fastbee.data.controller.dashBoard;
 
 import com.fastbee.common.constant.FastBeeConstant;
 import com.fastbee.common.core.domain.AjaxResult;
+import com.fastbee.common.core.redis.MqttMessageCounter;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.iot.model.dashBoard.DashMqttMetrics;
 import com.fastbee.iot.model.dashBoard.DashMqttStat;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.annotation.Resource;
+import java.time.LocalDate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
@@ -29,6 +31,8 @@ public class DashBoardController {
 
     @Resource
     private RedisCache redisCache;
+    @Resource
+    private MqttMessageCounter mqttMessageCounter;
     @Resource
     private ISessionStore sessionStore;
 
@@ -53,20 +57,22 @@ public class DashBoardController {
     @GetMapping("/metrics")
     @Operation(summary = "mqtt统计")
     public AjaxResult metrics() {
+        LocalDate day = mqttMessageCounter.today();
         DashMqttMetrics metrics = DashMqttMetrics.builder()
                 .send_total(getTotal(FastBeeConstant.REDIS.MESSAGE_SEND_TOTAL))
                 .receive_total(getTotal(FastBeeConstant.REDIS.MESSAGE_RECEIVE_TOTAL))
                 .auth_total(getTotal(FastBeeConstant.REDIS.MESSAGE_AUTH_TOTAL))
                 .connect_total(getTotal(FastBeeConstant.REDIS.MESSAGE_CONNECT_TOTAL))
                 .subscribe_total(getTotal(FastBeeConstant.REDIS.MESSAGE_SUBSCRIBE_TOTAL))
-                .today_received(getTotal(FastBeeConstant.REDIS.MESSAGE_RECEIVE_TODAY))
-                .today_send(getTotal(FastBeeConstant.REDIS.MESSAGE_SEND_TODAY))
+                .today_received(getTotal(MqttMessageCounter.dailyKey(FastBeeConstant.REDIS.MESSAGE_RECEIVE_TODAY, day)))
+                .today_send(getTotal(MqttMessageCounter.dailyKey(FastBeeConstant.REDIS.MESSAGE_SEND_TODAY, day)))
                 .build();
         return AjaxResult.success(metrics);
     }
 
 
     public Integer getTotal(String key) {
-        return redisCache.getCacheObject(key) == null ? 0 : redisCache.getCacheObject(key);
+        Number value = redisCache.getCacheObject(key);
+        return value == null ? 0 : value.intValue();
     }
 }

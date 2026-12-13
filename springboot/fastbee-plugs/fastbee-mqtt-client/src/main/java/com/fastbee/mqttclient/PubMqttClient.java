@@ -1,7 +1,7 @@
 package com.fastbee.mqttclient;
 
 import com.fastbee.common.constant.FastBeeConstant;
-import com.fastbee.common.core.redis.RedisCache;
+import com.fastbee.common.core.redis.MqttMessageCounter;
 import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.MessageUtils;
 import lombok.Setter;
@@ -37,7 +37,7 @@ public class PubMqttClient {
      */
     private boolean isConnected = false;
     @Resource
-    private RedisCache redisCache;
+    private MqttMessageCounter mqttMessageCounter;
 
     @Setter
     private IMqttMessageListener listener;
@@ -182,8 +182,7 @@ public class PubMqttClient {
      * @param pushMessage 消息体
      */
     public void publish(int qos, boolean retained, String topic, String pushMessage) {
-        redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_SEND_TOTAL, -1L);
-        redisCache.incr2(FastBeeConstant.REDIS.MESSAGE_SEND_TODAY, 60 * 60 * 24);
+        mqttMessageCounter.sent();
         MqttMessage message = new MqttMessage();
         message.setQos(qos);
         message.setRetained(retained);
