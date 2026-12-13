@@ -24,6 +24,7 @@ export function harness(options: { token?: string; storage?: MemoryStorage; guar
   const handlers = new Map<string,Handler>([
     ['POST /login',() => ({body:{code:200,token:'session-a'}})], ['GET /getInfo',() => ({body:info(options.needChangePwd,options.permissions,options.roles)})],
     ['GET /getRouters',() => ({body:{code:200,data:options.menus ?? []}})], ['GET /app/language/list',() => ({body:{code:200,rows:[],total:0}})],
+    ['POST /app/preferences/addOrUpdate',() => ({body:{code:0,data:1,msg:''}})],
     ['POST /logout',() => ({body:{code:200}})], ['PUT /system/user/profile/updatePwd',() => ({body:{code:200}})],
   ]);
   const s = createServices({ pinia,router,routes,storage,baseURL:'/prod-api',adapter:async config => {

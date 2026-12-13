@@ -7,7 +7,7 @@ export function createApi(http: HttpClient) {
     login: (data: Credentials) => http.request<LoginResult>({ url: '/login', method: 'POST', data, anonymous: true }),
     captcha: () => get<CaptchaResult>('/captchaImage', undefined, true),
     info: () => get<UserInfo>('/getInfo'),
-    menus: () => get<ApiResult<BackendMenu[]>>('/getRouters'),
+    menus: (signal?: AbortSignal) => http.request<ApiResult<BackendMenu[]>>({ url: '/getRouters', method: 'GET', signal, silent: !!signal }),
     logout: () => http.request<ApiResult>({ url: '/logout', method: 'POST', silent: true }),
     register: (data: Registration) => http.request<ApiResult>({ url: '/iot/tool/register', method: 'POST', data, anonymous: true }),
     bindRegister: (data: Registration) => http.request<ApiResult>({ url: '/auth/bind/register', method: 'POST', data, anonymous: true }),

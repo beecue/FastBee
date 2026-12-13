@@ -5,7 +5,16 @@ import { isRecord } from '../types';
 import { ApiError, PasswordRequiredError, allowedWhileChanging } from './security';
 import { normalizeLocale } from '../lang';
 
-export interface RequestConfig extends AxiosRequestConfig { anonymous?: boolean; silent?: boolean; sessionToken?: string; }
+/** HTTP 成功且返回结构完整的 CommonResult 业务错误。与网关错误、异常对象分开。 */
+export class CommonResultError extends ApiError {}
+
+export interface RequestConfig extends AxiosRequestConfig {
+  anonymous?: boolean;
+  silent?: boolean;
+  sessionToken?: string;
+  /** 仅由返回 CommonResult 的工厂声明。分页、AjaxResult 和文件保持原契约。 */
+  commonResult?: boolean;
+}
 interface InternalConfig extends InternalAxiosRequestConfig { anonymous?: boolean; silent?: boolean; sessionToken?: string; }
 export interface HttpHooks {
   token(): string; language(): Locale; requiresPassword(): boolean;
@@ -55,7 +64,9 @@ export function createHttpClient(baseURL: string, hooks: HttpHooks, t: Translato
     }
     const message = code === 403 ? t('request.forbidden') : typeof body.msg === 'string' && body.msg ? body.msg : t('request.failed');
     if (!config.silent) hooks.error(message);
-    throw new ApiError(message, code, code === 403 ? 'forbidden' : 'business');
+    const Fault = config.commonResult && status === 200 && typeof body.code === 'number' &&
+      body.data === null && typeof body.msg === 'string' && body.msg.trim() ? CommonResultError : ApiError;
+    throw new Fault(message, code, code === 403 ? 'forbidden' : 'business');
   };
   async function request<T>(config: RequestConfig): Promise<T> {
     try {
@@ -65,7 +76,13 @@ export function createHttpClient(baseURL: string, hooks: HttpHooks, t: Translato
       if (data instanceof Blob && (data.type.includes('json') || String(response.headers['content-type'] ?? '').includes('json'))) {
         try { data = JSON.parse(await data.text()) as unknown; } catch { throw new ApiError(t('request.invalidDownload'), 500, 'business'); }
       }
-      if (isRecord(data) && typeof data.code === 'number' && data.code !== 200) businessError(data, response.status, responseConfig);
+      if (config.commonResult) {
+        if (response.status < 200 || response.status >= 300 || !isRecord(data) || (data.code !== 0 && data.code !== 200)) {
+          businessError(data, response.status, responseConfig);
+        }
+      } else if (isRecord(data) && typeof data.code === 'number' && data.code !== 200) {
+        businessError(data, response.status, responseConfig);
+      }
       if (config.responseType === 'blob' && !(data instanceof Blob)) {
         if (!config.silent) hooks.error(t('request.invalidDownload'));
         throw new ApiError(t('request.invalidDownload'), 500, 'business');

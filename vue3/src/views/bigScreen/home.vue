@@ -41,7 +41,12 @@ onBeforeUnmount(stop);
           </svg>
           <div><strong>FastBee</strong><time>{{ clock(now) }} · {{ weekday }}</time></div>
         </div>
-        <h1>{{ t('screen.title') }}</h1>
+        <div class="screen-title">
+          <h1>{{ t('screen.title') }}</h1>
+          <div v-if="s.languageFeedback.value?.inline" role="status" class="language-feedback">
+            {{ s.languageFeedback.value.message }}
+          </div>
+        </div>
         <nav :aria-label="t('screen.settings')">
           <button type="button" data-action="pause" :aria-pressed="paused" @click="paused = !paused">
             <i :class="{ paused }" />{{ t(paused ? 'screen.resume' : 'screen.pause') }}
@@ -49,6 +54,9 @@ onBeforeUnmount(stop);
           <button type="button" data-action="language" :aria-label="t('app.language')" @click="s.setLanguage(language)">
             {{ language === 'en-US' ? 'English' : '中文' }}
           </button>
+          <button v-if="s.languageSyncFailed.value" type="button" data-action="language-retry"
+                  :title="s.languageFeedback.value?.message" :aria-label="t('app.retry') + ' · ' + t('app.language')"
+                  @click="s.setLanguage(s.preferences.language)">{{ t('app.retry') }}</button>
           <button type="button" data-action="settings" :aria-expanded="open" @click="open = !open">{{ t('screen.settings') }}</button>
           <button type="button" data-action="home" @click="s.router.push('/index')">{{ t('app.home') }}</button>
         </nav>
@@ -81,8 +89,11 @@ header { display: grid; align-items: center; grid-template-columns: 1fr auto 1fr
 .brand, nav { display: flex; align-items: center; gap: 14px; }
 .brand strong { font-size: 23px; letter-spacing: .02em; }
 time { display: block; color: var(--muted); font-size: 16px; }
+.screen-title { max-width: 660px; text-align: center; }
+.language-feedback { margin-top: 3px; color: var(--amber); font-size: 16px; line-height: 1.3; }
 h1 { font-size: 29px; font-weight: 650; margin: 0; color: var(--light); letter-spacing: .04em; }
 nav { justify-content: flex-end; gap: 10px; }
+nav button[data-action="language-retry"] { color: var(--amber); border-color: var(--amber); }
 i { display: inline-block; width: 9px; height: 9px; margin-right: 10px; border-radius: 50%; background: var(--teal); }
 i.paused { background: var(--amber); }
 </style>

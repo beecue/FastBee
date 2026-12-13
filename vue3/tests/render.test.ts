@@ -39,7 +39,7 @@ async function compile(filename: string): Promise<Component> {
 }
 for (const language of ['zh-CN','en-US']) {
   test('真实SFC SSR：登录/强制改密/首页/个人中心/布局，' + language,async () => {
-    const h=harness({token:'session',guarded:false}); h.s.user.apply(info(),h.storage); await h.s.setLanguage(language); await h.router.push('/index');
+    const h=harness({token:'session',guarded:false}); await h.s.setLanguage(language); h.s.user.apply(info(),h.storage); await h.router.push('/index');
     const render=async (file:string) => { const component=await compile(file), app=createSSRApp(component); app.use(h.pinia).use(h.router).use(h.s.i18n).use(ElementPlus).provide(SERVICES,h.s).provide(ID_INJECTION_KEY,{prefix:1024,current:0}).provide(ZINDEX_INJECTION_KEY,{current:0}); return renderToString(app); };
     const login=await render('views/login.vue');
     assert.ok(login.includes(language === 'en-US' ? 'Username' : '用户名')); assert.ok(login.includes('autocomplete="current-password"')); assert.ok(login.includes('data:image') === false);

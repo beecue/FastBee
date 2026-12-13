@@ -6,7 +6,10 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.fastbee.common.constant.HttpStatus;
 import com.fastbee.common.enums.Language;
+import com.fastbee.common.exception.ServiceException;
+import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.common.utils.DateUtils;
 import com.fastbee.common.utils.StringUtils;
@@ -16,6 +19,8 @@ import com.fastbee.system.domain.vo.AppPreferencesVO;
 import com.fastbee.system.mapper.AppPreferencesMapper;
 import com.fastbee.system.service.IAppPreferencesService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.List;
@@ -139,17 +144,51 @@ public class AppPreferencesServiceImpl extends ServiceImpl<AppPreferencesMapper,
      * @return
      */
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, rollbackFor = Exception.class)
     public int addOrUpdate(AppPreferences appPreferences)
     {
-        if (Objects.isNull(appPreferences.getId())){
-            appPreferences.setUserId(SecurityUtils.getUserId());
+        Long userId = SecurityUtils.getUserId();
+        if (userId == null || (appPreferences.getUserId() != null && !userId.equals(appPreferences.getUserId()))
+                || !userId.equals(baseMapper.lockPreferenceOwner(userId))) {
+            throw new ServiceException(MessageUtils.message("preferences.owner.invalid"), HttpStatus.CONFLICT);
         }
-        AppPreferences preferences = this.selectAppPreferencesByUserId(SecurityUtils.getUserId());
-        if (!Objects.isNull(preferences)){
-            return baseMapper.updateById(appPreferences);
+        // 组合唯一键允许一个用户有不同语言的多行。读取真实记录，不能用查询接口的默认对象判断首存。
+        List<AppPreferences> rows = baseMapper.selectList(Wrappers.<AppPreferences>lambdaQuery()
+                .eq(AppPreferences::getUserId, userId).last("LIMIT 2 FOR UPDATE"));
+        if (rows.size() > 1) {
+            throw new ServiceException(MessageUtils.message("preferences.ambiguous"), HttpStatus.CONFLICT);
+        }
+        AppPreferences current = rows.isEmpty() ? null : rows.get(0);
+        if (appPreferences.getId() != null && (current == null || !appPreferences.getId().equals(current.getId()))) {
+            throw new ServiceException(MessageUtils.message("preferences.owner.invalid"), HttpStatus.CONFLICT);
+        }
+
+        int affected;
+        if (current == null) {
+            appPreferences.setUserId(userId);
+            affected = baseMapper.insert(appPreferences);
         } else {
-            return baseMapper.insert(appPreferences);
+            if (unchanged(appPreferences, current)) {
+                return 0;
+            }
+            // 仅更新请求中给出的偏好，未传时区等字段沿用原值。
+            affected = baseMapper.update(appPreferences, Wrappers.<AppPreferences>lambdaUpdate()
+                    .eq(AppPreferences::getId, current.getId()).eq(AppPreferences::getUserId, userId));
         }
+        if (affected != 1) {
+            throw new ServiceException(MessageUtils.message("preferences.write.missed"), HttpStatus.CONFLICT);
+        }
+        return affected;
+    }
+
+    private boolean unchanged(AppPreferences patch, AppPreferences current) {
+        return (patch.getLanguage() == null || patch.getLanguage().equals(current.getLanguage()))
+                && (patch.getTimeZone() == null || patch.getTimeZone().equals(current.getTimeZone()))
+                && (patch.getRemark() == null || patch.getRemark().equals(current.getRemark()))
+                && (patch.getCreateBy() == null || patch.getCreateBy().equals(current.getCreateBy()))
+                && (patch.getUpdateBy() == null || patch.getUpdateBy().equals(current.getUpdateBy()))
+                && (patch.getCreateTime() == null || patch.getCreateTime().equals(current.getCreateTime()))
+                && (patch.getUpdateTime() == null || patch.getUpdateTime().equals(current.getUpdateTime()));
     }
 
     /**

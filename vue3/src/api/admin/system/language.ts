@@ -12,12 +12,14 @@ export function createSystemLanguageApi(http: HttpClient) {
 }
   function getLanguage(id: Id | Id[] | undefined) {
   return http.request<AdminReply>({
+    commonResult: true,
     url: '/app/language/' + id,
     method: 'get',
   });
 }
   function addLanguage(data: Entity | FormData) {
   return http.request<AdminReply>({
+    commonResult: true,
     url: '/app/language',
     method: 'post',
     data: data,
@@ -25,6 +27,7 @@ export function createSystemLanguageApi(http: HttpClient) {
 }
   function updateLanguage(data: Entity | FormData) {
   return http.request<AdminReply>({
+    commonResult: true,
     url: '/app/language',
     method: 'put',
     data: data,
@@ -32,12 +35,16 @@ export function createSystemLanguageApi(http: HttpClient) {
 }
   function delLanguage(id: Id | Id[] | undefined) {
   return http.request<AdminReply>({
+    commonResult: true,
     url: '/app/language/' + id,
     method: 'delete',
   });
 }
-  function addOrUpdate(data: Entity | FormData) {
+  function addOrUpdate(data: Entity | FormData, signal?: AbortSignal) {
   return http.request<AdminReply>({
+    commonResult: true,
+    signal,
+    silent: !!signal,
     url: '/app/preferences/addOrUpdate',
     method: 'POST',
     headers: {

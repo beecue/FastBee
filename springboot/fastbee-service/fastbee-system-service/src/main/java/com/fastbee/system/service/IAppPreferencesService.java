@@ -71,9 +71,9 @@ public interface IAppPreferencesService extends IService<AppPreferences>
     public int deleteAppPreferencesByUserId(Long userId);
 
     /**
-     * 新增或者更新用户偏好设置
-     * @param appPreferences
-     * @return
+     * 新增或者更新当前用户偏好设置
+     * @param appPreferences 待保存的字段
+     * @return 实际写入一行返回 1，锁定并核实原值相同返回 0，未命中或无法确定记录时抛出异常
      */
     public int addOrUpdate(AppPreferences appPreferences);
 

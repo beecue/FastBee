@@ -8,6 +8,7 @@ import { controlledDevice, ControlledMqtt, reply } from './r09-fixture';
 import { all, click, component, deferred, press, settle } from './r13-fixture';
 import { MQTT_FACTORY, MQTT_URL } from '../src/core/iot-mqtt';
 import type { Entity } from '../src/types/admin';
+import { preferenceReplies, preferencesPath } from './r27-preferences';
 
 test('R18-01 固定大屏精确命中独立隐藏路由，保留直达查询，不新增菜单和标签', async () => {
   const f = harness({ token: 'screen' });
@@ -755,4 +756,307 @@ test('R18-24 接口仅有无关计数时不显示无内容图表，已有零值�
     assert.match(f.read('messages'), /累计发送\s*0.*累计接收\s*0/);
     assert.equal(f.charts.length, 1);
   } finally { f.close(); }
+});
+
+function preferenceWrites(f: Screen) {
+  return f.calls.filter(c => c.url === '/app/preferences/addOrUpdate').map(c => JSON.parse(String(c.data)));
+}
+function screenResources(f: Screen) {
+  return {
+    timers: [...f.timers.values()].map(x => x.ms).sort(), listeners: f.listeners.size, observers: f.observers.size,
+    charts: f.charts.length, active: f.charts.filter(chart => !chart.disposed).length,
+    maps: f.maps.length, subscriptions: f.markers.filter(marker => marker.listeners.size).length,
+    reads: Object.keys(urls).map(k => f.callsFor(k as Source).length),
+  };
+}
+const screenFeedback = (f: Screen) => {
+  const node = all(f.root).find(n => n.props.class === 'language-feedback');
+  return node && textOf(node).trim();
+};
+const screenRetry = (f: Screen) => all(f.root).find(n => n.props['data-action'] === 'language-retry');
+
+for (const lang of ['en-US', 'zh-CN'] as const) {
+  test('R27 固定大屏原地重试，保留暂停、设置和资源 ' + lang, async () => {
+    const f = await screen();
+    try {
+      if (lang === 'zh-CN') await f.act('language');
+      await f.act('settings'); await f.toggle('sbtxSwiper');
+      await f.act('pause');
+      const start = preferenceWrites(f).length;
+      const replies = preferenceReplies[lang];
+      const expected = lang === 'en-US' ? [replies.session, replies.save, replies.same] : [replies.save, replies.session, replies.same];
+      const startState = screenResources(f);
+      const beforeMenus = f.calls.filter(c => c.url === '/getRouters').length;
+      const route = f.router.currentRoute.value.fullPath;
+      for (const [index, body] of expected.entries()) {
+        f.handlers.set(preferencesPath, () => ({ body }));
+        await f.act(index === 0 ? 'language' : 'language-retry');
+        const button = screenRetry(f);
+        const requests = preferenceWrites(f).slice(start);
+        const state = screenResources(f);
+        console.log('R27-SCREEN', JSON.stringify({ lang, index, body, requests, message: screenFeedback(f) ?? f.warnings.at(-1),
+          retry: button && textOf(button).trim(), title: button?.props.title, route: f.router.currentRoute.value.fullPath,
+          local: f.storage.getItem('language'), paused: find(f.root, 'data-action', 'pause').props['aria-pressed'],
+          open: find(f.root, 'data-action', 'settings').props['aria-expanded'], state }));
+        assert.deepEqual(requests, Array(index + 1).fill({ language: lang }));
+        assert.equal(f.s.preferences.language, lang);
+        assert.equal(f.storage.getItem('language'), lang);
+        assert.equal(f.router.currentRoute.value.fullPath, route);
+        assert.equal(find(f.root, 'data-action', 'pause').props['aria-pressed'], true);
+        assert.equal(find(f.root, 'data-action', 'settings').props['aria-expanded'], true);
+        assert.equal(find(f.root, 'data-setting', 'sbtxSwiper').props['aria-checked'], false);
+        assert.equal(textOf(find(f.root, 'data-action', 'language')).trim(), lang === 'en-US' ? '中文' : 'English');
+        assert.equal(f.calls.filter(c => c.url === '/getRouters').length, beforeMenus + 1);
+        assert.deepEqual(state, startState);
+        if (index < 2) {
+          assert.ok(button, '缺少同语言重试');
+          assert.equal(textOf(button).trim(), f.s.t('app.retry'));
+          assert.equal(button.props.title, body.msg);
+          assert.equal(screenFeedback(f), body.msg);
+          assert.deepEqual(f.warnings, []);
+        } else {
+          assert.equal(button, undefined);
+          assert.equal(screenFeedback(f), undefined);
+          assert.deepEqual(f.warnings, []);
+        }
+      }
+      await f.act('pause');
+      assert.equal(f.callbacks(60000).length, 1);
+      assert.equal(f.callbacks(120000).length, 1);
+      assert.equal(f.charts.length, 2);
+      assert.equal(f.maps.length, 1);
+      assert.equal(f.markers.filter(m => m.listeners.size).length, 1);
+      await f.act('home');
+      assert.equal(f.router.currentRoute.value.path, '/index');
+      assert.equal(screenRetry(f), undefined);
+    } finally { f.close(); }
+    released(f);
+  });
+}
+
+test('R27 固定大屏切语后旧失败晚到，运行中的轮询和图表不重复创建', async () => {
+  const f = await screen();
+  try {
+    const slow = deferred<Reply>();
+    f.handlers.set(preferencesPath, () => slow.promise);
+    const first = f.act('language'); await settle();
+    f.handlers.set(preferencesPath, () => { throw Error('controlled network'); });
+    const last = f.act('language'); await settle();
+    slow.resolve({ body: preferenceReplies['en-US'].session });
+    await Promise.all([first, last]);
+    const state = screenResources(f);
+    assert.deepEqual(f.warnings, []);
+    assert.equal(f.s.preferences.language, 'zh-CN');
+    assert.match(screenFeedback(f)!, /本地.*确认/);
+    assert.equal(screenRetry(f)?.props.title, screenFeedback(f));
+    f.handlers.set(preferencesPath, () => ({ body: { code: 0, data: 1, msg: '' } }));
+    await f.act('language-retry');
+    assert.deepEqual(preferenceWrites(f), [{ language: 'en-US' }, { language: 'zh-CN' }, { language: 'zh-CN' }]);
+    assert.equal(screenRetry(f), undefined);
+    assert.equal(f.router.currentRoute.value.fullPath, '/bigScreen');
+    assert.deepEqual(screenResources(f), state);
+    assert.equal(f.callbacks(60000).length, 1);
+    assert.equal(f.callbacks(120000).length, 1);
+    assert.equal(f.charts.length, 2);
+    assert.equal(f.maps.length, 1);
+    assert.equal(state.subscriptions, 1);
+    f.trace('R27 等待旧响应后的同语言重试');
+  } finally { f.close(); }
+  released(f);
+});
+
+test('R27 固定大屏离开后迟到的重试不会跳回或恢复已释放的资源', async () => {
+  const f = await screen();
+  try {
+    f.handlers.set(preferencesPath, () => ({ body: preferenceReplies['en-US'].save }));
+    await f.act('language');
+    assert.ok(screenRetry(f), '大屏缺少独立重试入口');
+    const wait = deferred<Reply>();
+    f.handlers.set(preferencesPath, () => wait.promise);
+    const retry = f.act('language-retry'); await settle();
+    await f.router.push('/401'); await settle();
+    released(f);
+    const state = screenResources(f);
+    wait.resolve({ body: preferenceReplies['en-US'].same });
+    await retry; await settle();
+    assert.equal(f.router.currentRoute.value.path, '/401');
+    assert.equal(preferenceWrites(f).length, 2);
+    assert.equal(screenRetry(f), undefined);
+    assert.deepEqual(screenResources(f), state);
+    released(f);
+  } finally { f.close(); }
+  released(f);
+});
+
+test('R27 固定大屏多行提示要求核对，不反复写入，仍可切换另一语言', async () => {
+  const f = await screen();
+  try {
+    const conflict = preferenceReplies['en-US'].conflict;
+    f.handlers.set(preferencesPath, () => ({ body: conflict }));
+    await f.act('language');
+    assert.equal(screenFeedback(f), conflict.msg);
+    assert.equal(screenRetry(f), undefined);
+    assert.deepEqual(f.warnings, []);
+    assert.equal(preferenceWrites(f).length, 1);
+    f.handlers.set(preferencesPath, () => ({ body: preferenceReplies['zh-CN'].same }));
+    await f.act('language');
+    assert.deepEqual(preferenceWrites(f), [{ language: 'en-US' }, { language: 'zh-CN' }]);
+    assert.equal(screenFeedback(f), undefined);
+    assert.equal(f.router.currentRoute.value.fullPath, '/bigScreen');
+  } finally { f.close(); }
+  released(f);
+});
+
+async function returnHome(f: Screen) {
+  const listeners = [...f.listeners];
+  await f.act('home'); await settle();
+  assert.equal(f.router.currentRoute.value.fullPath, '/index');
+  find(f.root, 'class', 'language-select');
+  assert.equal(all(f.root).some(n => n.props['data-action'] === 'language'), false);
+  assert.ok(listeners.every(listener => !f.listeners.has(listener)));
+  assert.equal(f.timers.size, 0);
+  assert.equal(f.observers.size, 0);
+  assert.ok(f.charts.every(chart => chart.disposed));
+  assert.ok(f.markers.every(marker => !marker.listeners.size));
+  assert.ok(f.maps.every(map => !map.enabled && !map.overlays.length));
+}
+
+const languageRetries = (f: Screen) => all(f.root).filter(n => n.type === 'button' && textOf(n).trim() === f.s.t('app.retry'));
+
+for (const lang of ['en-US', 'zh-CN'] as const) {
+  for (const action of ['language', 'language-retry'] as const) {
+    for (const kind of ['conflict', 'save', 'session', 'network', 'same', 'success'] as const) {
+      test(['R28 大屏请求返回时已到首页', lang, action, kind].join(' '), async () => {
+        const f = await screen();
+        try {
+          if (lang === 'zh-CN') await f.act('language');
+          const replies = preferenceReplies[lang];
+          const start = preferenceWrites(f).length;
+          const requests = action === 'language' ? 1 : 2;
+          if (action === 'language-retry') {
+            f.handlers.set(preferencesPath, () => ({ body: replies.save }));
+            await f.act('language');
+            assert.equal(screenFeedback(f), replies.save.msg);
+            assert.ok(screenRetry(f));
+          }
+          const wait = deferred<Reply>();
+          f.handlers.set(preferencesPath, async () => {
+            const result = await wait.promise;
+            if (kind === 'network') throw Error('controlled network');
+            return result;
+          });
+          const pending = f.act(action); await settle();
+          const writes = () => preferenceWrites(f).slice(start);
+          assert.deepEqual(writes(), Array(requests).fill({ language: lang }));
+          assert.equal(f.router.currentRoute.value.fullPath, '/bigScreen');
+          assert.equal(screenFeedback(f), undefined);
+          await returnHome(f);
+          const state = screenResources(f);
+          const menus = () => f.calls.filter(c => c.url === '/getRouters').length;
+          const menuCount = menus();
+          assert.deepEqual(f.warnings, []);
+          assert.equal(languageRetries(f).length, 0);
+          const body = kind === 'network' ? null : kind === 'success' ? { code: 0, data: 1, msg: '' } : replies[kind];
+          wait.resolve({ body }); await pending; await settle();
+
+          const buttons = languageRetries(f);
+          const message = body === null ? f.s.t('app.preferenceUnconfirmed') : body.code ? body.msg : undefined;
+          const retryable = !!message && kind !== 'conflict';
+          console.log('R28-HOME', JSON.stringify({ lang, action, kind, body, writes: writes(), before: state,
+            route: f.router.currentRoute.value.fullPath, local: f.storage.getItem('language'), warnings: f.warnings,
+            retry: buttons.map(n => n.props.title), inline: screenFeedback(f) ?? null, after: screenResources(f) }));
+          assert.equal(f.storage.getItem('language'), lang);
+          assert.equal(f.s.preferences.language, lang);
+          assert.deepEqual(writes(), Array(requests).fill({ language: lang }));
+          assert.deepEqual(f.warnings, message ? [message] : []);
+          assert.equal(screenFeedback(f), undefined);
+          assert.equal(buttons.length, retryable ? 1 : 0);
+          if (retryable) {
+            assert.equal(buttons[0].props.title, message);
+            f.handlers.set(preferencesPath, () => ({ body: replies.same }));
+            await click(buttons[0]); await settle();
+            assert.deepEqual(writes(), Array(requests + 1).fill({ language: lang }));
+            assert.equal(languageRetries(f).length, 0);
+            assert.deepEqual(f.warnings, [message]);
+          }
+          assert.deepEqual(f.errors, []);
+          assert.equal(menus(), menuCount);
+          assert.equal(f.router.currentRoute.value.fullPath, '/index');
+          assert.deepEqual(screenResources(f), state);
+        } finally { f.close(); }
+        released(f);
+      });
+    }
+  }
+}
+
+for (const event of ['新选择', '换用户', '退出', '强制改密']) {
+  test('R28 回首页后忽略旧选择或旧登录的迟到冲突 ' + event, async () => {
+    const f = await screen();
+    try {
+      const wait = deferred<Reply>();
+      f.handlers.set(preferencesPath, () => wait.promise);
+      const pending = f.act('language'); await settle();
+      await returnHome(f);
+      let next: Promise<void> | undefined;
+      if (event === '新选择') {
+        f.handlers.set(preferencesPath, () => ({ body: preferenceReplies['zh-CN'].same }));
+        next = f.s.setLanguage('zh-CN');
+      }
+      if (event === '换用户') {
+        f.s.clearSession(); f.s.user.begin('controlled-next', f.storage);
+        f.s.user.apply({ ...info(), user: { ...info().user, userId: 2 } }, f.storage);
+      }
+      if (event === '退出') await f.s.logout();
+      if (event === '强制改密') await f.s.passwordRequired();
+      const route = f.router.currentRoute.value.fullPath;
+      wait.resolve({ body: preferenceReplies['en-US'].conflict });
+      await Promise.all([pending, next]); await settle();
+      assert.equal(f.router.currentRoute.value.fullPath, route);
+      assert.deepEqual(f.warnings, []);
+      assert.equal(f.s.languageFeedback.value, undefined);
+      assert.equal(languageRetries(f).length, 0);
+      assert.deepEqual(preferenceWrites(f).map(p => p.language), event === '新选择' ? ['en-US', 'zh-CN'] : ['en-US']);
+      if (event === '新选择') assert.equal(f.s.preferences.language, 'zh-CN');
+    } finally { f.close(); }
+    released(f);
+  });
+}
+
+test('R28 首页发起切语后进入大屏，只在大屏显示一次，回首页不重放', async () => {
+  const f = await screen();
+  try {
+    await returnHome(f);
+    const wait = deferred<Reply>();
+    f.handlers.set(preferencesPath, () => wait.promise);
+    const change = find(f.root, 'class', 'language-select').props.onChange as (value: string) => Promise<void>;
+    const pending = change('en-US'); await settle();
+    await f.router.push('/bigScreen'); await settle();
+    const body = preferenceReplies['en-US'].conflict;
+    wait.resolve({ body }); await pending; await settle();
+    assert.equal(screenFeedback(f), body.msg);
+    assert.equal(screenRetry(f), undefined);
+    assert.deepEqual(f.warnings, []);
+    await returnHome(f);
+    assert.deepEqual(f.warnings, []);
+    assert.deepEqual(preferenceWrites(f), [{ language: 'en-US' }]);
+  } finally { f.close(); }
+  released(f);
+});
+
+test('R28 首页已提示多行冲突，再进大屏不重放', async () => {
+  const f = await screen();
+  try {
+    await returnHome(f);
+    const body = preferenceReplies['en-US'].conflict;
+    f.handlers.set(preferencesPath, () => ({ body }));
+    await f.s.setLanguage('en-US'); await settle();
+    assert.deepEqual(f.warnings, [body.msg]);
+    await f.router.push('/bigScreen'); await settle();
+    assert.equal(screenFeedback(f), undefined);
+    assert.equal(screenRetry(f), undefined);
+    assert.deepEqual(f.warnings, [body.msg]);
+    assert.deepEqual(preferenceWrites(f), [{ language: 'en-US' }]);
+  } finally { f.close(); }
+  released(f);
 });
