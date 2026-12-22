@@ -1,32 +1,215 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useServices } from '../../core/services';
 import { resource, loadResource } from '../../core/resources';
 import type { ProfileResult } from '../../types';
-import { errorText } from '../../types';
+import { errorText, isRecord } from '../../types';
 import ResourceState from '../../components/ResourceState.vue';
 import AvatarUpload from '../../components/AvatarUpload.vue';
 import PasswordForm from '../../components/PasswordForm.vue';
 import WeChatBinding from '../../components/WeChatBinding.vue';
 import defaultAvatar from '../../assets/avatar.jpg';
 defineOptions({ name: 'Profile' });
-const s = useServices(), t = s.t, route = useRoute(), profile = resource<ProfileResult>(), busy = ref(false), error = ref(''), tab = ref('details'), form = reactive({ nickName:'',phonenumber:'',email:'',sex:'2' });
-async function load() { const epoch = s.user.epoch; await loadResource(profile, () => s.api.profile(), true, value => !value.data, () => epoch === s.user.epoch); if (profile.data?.data) { const user = profile.data.data; form.nickName = user.nickName ?? ''; form.phonenumber = user.phonenumber ?? ''; form.email = user.email ?? ''; form.sex = user.sex ?? '2'; } }
-async function save() { error.value = ''; if (!form.nickName || (form.phonenumber && !/^\d{11}$/.test(form.phonenumber)) || (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email))) { error.value = t(!form.nickName ? 'validation.required' : form.phonenumber && !/^\d{11}$/.test(form.phonenumber) ? 'validation.phone' : 'validation.email'); return; } busy.value = true; const epoch = s.user.epoch; try { await s.api.updateProfile(form); if (s.user.epoch !== epoch) return; if (s.user.user) Object.assign(s.user.user,form); s.ui.success(t('profile.saved')); await load(); } catch (cause) { error.value = errorText(cause); } finally { busy.value = false; } }
-let lastCallback = '';
-async function callback() {
-  const id = route.query.wxBindMsgId, epoch = s.user.epoch;
-  if (route.path !== '/user/profile' || typeof id !== 'string' || id === lastCallback) return;
-  lastCallback = id;
-  try { const response = await s.api.bindingMessage(id); if (s.user.epoch !== epoch) return; s.ui.success(response.msg ?? t('profile.bindSuccess')); await load(); }
-  catch { /* 请求层显示真实绑定错误。 */ }
-  finally { if (s.user.epoch === epoch) { const query = { ...route.query }; delete query.wxBindMsgId; await s.router.replace({path:route.path,query,hash:route.hash}); } }
+const s = useServices(), t = s.t, route = useRoute();
+const profile = resource<ProfileResult>(), busy = ref(false), error = ref(''), tab = ref('details');
+const form = reactive({ nickName: '', phonenumber: '', email: '', sex: '2' });
+const bindingRefreshFailed = ref(false);
+const profileRefreshFailed = ref(false);
+const fields = ['nickName', 'phonenumber', 'email', 'sex'] as const;
+let confirmed = { ...form };
+let profileRevision = 0;
+let saving: AbortController | undefined;
+let reading: AbortController | undefined;
+let awaitingReadback = false;
+
+function fillForm() {
+  const user = profile.data?.data;
+  if (!user) return;
+  const values = {
+    nickName: user.nickName ?? '', phonenumber: user.phonenumber ?? '',
+    email: user.email ?? '', sex: user.sex ?? '2',
+  };
+  // 逐项对比上次确认值，回读期间继续编辑的字段保留在表单中。
+  for (const key of fields) {
+    if (form[key] === confirmed[key]) form[key] = values[key];
+  }
+  confirmed = values;
+  if (awaitingReadback && s.user.user) Object.assign(s.user.user, values);
+  awaitingReadback = false;
 }
-watch(() => route.query.wxBindMsgId, callback);
-onMounted(async () => { await load(); await callback(); });
+
+function readProfile(signal: AbortSignal, silent: boolean) {
+  return s.http.request<ProfileResult>({ url: '/system/user/profile', method: 'GET', signal, silent });
+}
+
+async function load() {
+  if (!ownsPage()) return;
+  const revision = ++profileRevision;
+  // 存在新草稿时在后台读取，避免切换到整页加载态而隐藏正在编辑的表单。
+  const preserve = profile.status === 'success' && fields.some(key => form[key] !== confirmed[key]);
+  const target = preserve ? resource<ProfileResult>() : profile;
+  const previous = profile.data;
+  reading?.abort();
+  const controller = new AbortController();
+  reading = controller;
+  const current = () => !controller.signal.aborted && revision === profileRevision && ownsPage();
+  bindingRefreshFailed.value = profileRefreshFailed.value = false;
+  await loadResource(target, async () => {
+    const result = await readProfile(controller.signal, preserve);
+    if (awaitingReadback && (!isRecord(result) || result.code !== 200 || !isRecord(result.data)
+      || result.data.userId !== pageUserId)) throw new Error(t('request.failed'));
+    return result;
+  }, true, value => !value.data, current);
+  if (!current()) return;
+  if (target.status !== 'success') {
+    // PUT 已确认，回读失败只能重试读取，不能重发保存或用空结果覆盖新草稿。
+    if (preserve) profileRefreshFailed.value = true;
+    else if (awaitingReadback) profile.data = previous;
+    return;
+  }
+  if (preserve) Object.assign(profile, target);
+  fillForm();
+}
+
+async function save() {
+  if (busy.value || !ownsPage() || !s.user.user) return;
+  // 适配器和成功处理都只使用本次校验的四项值。
+  const submitted = { ...form };
+  error.value = '';
+  if (!submitted.nickName) error.value = t('validation.required');
+  else if (submitted.phonenumber && !/^\d{11}$/.test(submitted.phonenumber)) error.value = t('validation.phone');
+  else if (submitted.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(submitted.email)) error.value = t('validation.email');
+  if (error.value) return;
+
+  const controller = new AbortController();
+  saving = controller;
+  busy.value = true;
+  const current = () => !controller.signal.aborted && ownsPage();
+  try {
+    const result = await s.api.updateProfile(submitted, controller.signal);
+    if (!current()) return;
+    if (!isRecord(result) || result.code !== 200) {
+      error.value = t('request.failed');
+      return;
+    }
+    // 仅提交快照可以进入摘要与顶栏。后端允许清空手机、邮箱，空性别不写入。
+    confirmed = { ...submitted, sex: submitted.sex || confirmed.sex };
+    Object.assign(s.user.user, confirmed);
+    if (profile.data?.data) {
+      profile.data = { ...profile.data, data: { ...profile.data.data, ...confirmed } };
+    }
+    awaitingReadback = true;
+    s.ui.success(t('profile.saved'));
+    await load();
+  } catch (cause) {
+    if (current()) error.value = errorText(cause).trim() || t('request.failed');
+  } finally {
+    if (saving === controller) {
+      saving = undefined;
+      busy.value = false;
+    }
+  }
+}
+const active = ref(false), ready = ref(false);
+const pageEpoch = s.user.epoch, pageUserId = s.user.user?.userId;
+const handled = new Set<string>();
+
+let bindingRead: AbortController | undefined;
+function ownsPage() {
+  return active.value && route.path === '/user/profile' && s.user.epoch === pageEpoch
+    && s.user.user?.userId === pageUserId && s.user.ownsStorage(s.storage) && !s.user.needChangePwd;
+}
+
+// 微信状态可独立重试。完整资料读取一旦开始，先前的后台响应就失去更新资格。
+async function refreshBinding() {
+  if (!ownsPage() || profile.status === 'loading') return;
+  const revision = profileRevision, id = route.query.wxBindMsgId;
+  bindingRead?.abort();
+  const controller = new AbortController();
+  bindingRead = controller;
+  bindingRefreshFailed.value = false;
+  const current = () => !controller.signal.aborted && ownsPage() && route.query.wxBindMsgId === id
+    && revision === profileRevision;
+  const refreshed = resource<ProfileResult>();
+  await loadResource(refreshed, () => readProfile(controller.signal, true), true, value => !value.data, current);
+  if (!current()) return;
+
+  const result = refreshed.data, linked = result?.wxBind;
+  if (refreshed.status !== 'success' || result?.code !== 200 || !isRecord(result.data)
+    || (typeof linked !== 'boolean' && linked !== 'true' && linked !== 'false')) {
+    // 首次加载失败已有整页重试，避免同时出现两个入口。
+    bindingRefreshFailed.value = profile.status !== 'error';
+    return;
+  }
+  if (profile.data?.data) {
+    // 表单可能已有未提交的输入，后台快照只提供微信状态。
+    profile.data = { ...profile.data, wxBind: linked };
+  } else {
+    // 首次读取未取得资料时，页面尚无可编辑表单。
+    Object.assign(profile, refreshed);
+    fillForm();
+  }
+}
+
+// 资料刷新失效不影响当前回调清理参数。切页、切换会话或标识时同时取消后台读取。
+watch([() => route.path, () => route.query.wxBindMsgId, active, ready, () => s.user.epoch],
+  async ([path, id], _, onCleanup) => {
+    onCleanup(() => bindingRead?.abort());
+    if (!ready.value || !ownsPage() || typeof id !== 'string' || !id.trim()) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    onCleanup(() => controller.abort());
+    const current = () => !signal.aborted && ownsPage() && route.query.wxBindMsgId === id;
+    try {
+      if (handled.has(id)) return;
+      bindingRefreshFailed.value = false;
+      const result = await s.api.bindingMessage(id, signal);
+      if (!current()) return;
+      handled.add(id);
+      if (!isRecord(result) || result.code !== 200 || typeof result.msg !== 'string' || !result.msg.trim()) {
+        s.ui.error(t('profile.bindUnknown'));
+        return;
+      }
+      s.ui.success(result.msg);
+      await refreshBinding();
+    } catch (cause) {
+      if (current()) {
+        handled.add(id);
+        s.ui.error(cause instanceof Error && cause.message.trim() ? cause.message : t('profile.bindUnknown'));
+      }
+    } finally {
+      if (current()) {
+        const query = { ...route.query };
+        delete query.wxBindMsgId;
+        await s.router.replace({ path, query, hash: route.hash });
+      }
+    }
+  });
+onMounted(async () => { active.value = true; await load(); ready.value = true; });
+onActivated(() => {
+  if (active.value) return;
+  active.value = true;
+  if (profile.status === 'loading') void load();
+});
+function leavePage() {
+  active.value = false;
+  saving?.abort();
+  reading?.abort();
+  saving = undefined;
+  busy.value = false;
+}
+onDeactivated(leavePage);
+onBeforeUnmount(leavePage);
 
 </script>
 <template><div class="page-grid"><h1>{{ t('app.profile') }}</h1><div class="profile-grid"><section class="page-card"><div class="avatar-area"><el-avatar :size="100" :src="s.avatarUrl(s.user.user?.avatar) || defaultAvatar" /><AvatarUpload @saved="load" /></div><el-descriptions :column="1" border><el-descriptions-item :label="t('auth.username')">{{ s.user.user?.userName }}</el-descriptions-item><el-descriptions-item :label="t('auth.phone')">{{ profile.data?.data?.phonenumber ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.email')">{{ profile.data?.data?.email ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.department')">{{ profile.data?.data?.dept?.deptName ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.roles')">{{ profile.data?.roleGroup ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.posts')">{{ profile.data?.postGroup ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.created')">{{ profile.data?.data?.createTime ?? t('app.unknown') }}</el-descriptions-item></el-descriptions></section>
-<section class="page-card"><ResourceState :status="profile.status" :error="profile.error" @retry="load"><el-tabs v-model="tab"><el-tab-pane name="details" :label="t('profile.edit')"><el-alert v-if="error" :title="error" type="error" :closable="false" /><el-form label-position="top" class="dialog-form" @submit.prevent="save"><el-form-item :label="t('profile.nickname')" required><el-input v-model="form.nickName" maxlength="30" /></el-form-item><el-form-item :label="t('auth.phone')"><el-input v-model="form.phonenumber" maxlength="11" /></el-form-item><el-form-item :label="t('profile.email')"><el-input v-model="form.email" maxlength="50" /></el-form-item><el-form-item :label="t('profile.sex')"><el-radio-group v-model="form.sex"><el-radio value="0">{{ t('profile.male') }}</el-radio><el-radio value="1">{{ t('profile.female') }}</el-radio><el-radio value="2">{{ t('profile.unspecified') }}</el-radio></el-radio-group></el-form-item><el-button type="primary" native-type="submit" :loading="busy">{{ t('app.save') }}</el-button></el-form></el-tab-pane><el-tab-pane name="password" :label="t('profile.password')"><div class="dialog-form"><PasswordForm /></div></el-tab-pane><el-tab-pane name="wechat" :label="t('profile.wechat')"><WeChatBinding :linked="profile.data?.wxBind === true || profile.data?.wxBind === 'true'" @changed="load" /></el-tab-pane></el-tabs></ResourceState></section></div></div></template>
+<section class="page-card">
+  <el-alert v-if="profileRefreshFailed" :title="t('app.error')" type="warning" :closable="false">
+    <el-button link type="primary" @click="load">{{ t('app.retry') }}</el-button>
+  </el-alert>
+  <el-alert v-if="bindingRefreshFailed" :title="t('profile.wechat')" type="warning" :closable="false">
+    {{ t('app.error') }} <el-button link type="primary" @click="refreshBinding">{{ t('app.retry') }}</el-button>
+  </el-alert>
+  <ResourceState :status="profile.status" :error="profile.error" @retry="load"><el-tabs v-model="tab"><el-tab-pane name="details" :label="t('profile.edit')"><el-alert v-if="error" :title="error" type="error" :closable="false" /><el-form label-position="top" class="dialog-form" @submit.prevent="save"><el-form-item :label="t('profile.nickname')" required><el-input v-model="form.nickName" maxlength="30" /></el-form-item><el-form-item :label="t('auth.phone')"><el-input v-model="form.phonenumber" maxlength="11" /></el-form-item><el-form-item :label="t('profile.email')"><el-input v-model="form.email" maxlength="50" /></el-form-item><el-form-item :label="t('profile.sex')"><el-radio-group v-model="form.sex"><el-radio value="0">{{ t('profile.male') }}</el-radio><el-radio value="1">{{ t('profile.female') }}</el-radio><el-radio value="2">{{ t('profile.unspecified') }}</el-radio></el-radio-group></el-form-item><el-button type="primary" native-type="submit" :loading="busy">{{ t('app.save') }}</el-button></el-form></el-tab-pane><el-tab-pane name="password" :label="t('profile.password')"><div class="dialog-form"><PasswordForm /></div></el-tab-pane><el-tab-pane name="wechat" :label="t('profile.wechat')"><WeChatBinding :linked="profile.data?.wxBind === true || profile.data?.wxBind === 'true'" @changed="load" /></el-tab-pane></el-tabs></ResourceState></section></div></div></template>
 <style scoped>.profile-grid{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);gap:12px}.avatar-area{display:flex;align-items:center;flex-direction:column;gap:16px;margin-bottom:24px}@media(max-width:992px){.profile-grid{grid-template-columns:1fr}}</style>

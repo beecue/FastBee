@@ -1,3 +1,4 @@
+import { isDeviceOwner, isSharedDevice } from './device-access';
 import {reactive,watch,inject,onBeforeUnmount,onDeactivated,type InjectionKey} from 'vue';
 import type {Services} from './services';import {hasAnyPermission} from '../utils/security';import {entity,text,type Entity} from '../types/admin';
 export interface MqttOptions{username:string;password:string;clientId:string;clean:boolean;keepalive:number;connectTimeout:number;reconnectPeriod:number;resubscribe:boolean;}
@@ -32,4 +33,9 @@ export function useIotMqtt(s:Services,permission:string,onPacket:(topic:string,d
 }
 export interface DeviceContext{device:Entity;model:Entity;packet:{topic:string;data:unknown;revision:number};mqtt:ReturnType<typeof createIotMqtt>;}
 export const DEVICE_CONTEXT:InjectionKey<DeviceContext>=Symbol('iot.device');
-export function sharedPermission(s:Services,device:Entity,permission:string){return Number(device.isOwner)!==0||(Array.isArray(device.userPerms)?device.userPerms.map(text):text(device.userPerms).split(',')).includes(permission);}
+export function sharedPermission(_s: Services, device: Entity, permission: string) {
+  if (isDeviceOwner(device)) return true;
+  if (!permission || !isSharedDevice(device)) return false;
+  if (Array.isArray(device.userPerms)) return device.userPerms.includes(permission);
+  return typeof device.userPerms === 'string' && device.userPerms.split(',').includes(permission);
+}

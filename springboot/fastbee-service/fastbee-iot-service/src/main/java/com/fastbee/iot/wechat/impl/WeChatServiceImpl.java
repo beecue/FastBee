@@ -19,7 +19,6 @@ import com.fastbee.common.wechat.WeChatAppResult;
 import com.fastbee.common.wechat.WeChatLoginBody;
 import com.fastbee.common.wechat.WeChatLoginResult;
 import com.fastbee.common.wechat.WeChatMiniProgramResult;
-import com.fastbee.common.wechat.WeChatPhoneInfo;
 import com.fastbee.common.wechat.WeChatUserInfo;
 import com.fastbee.framework.web.service.SysLoginService;
 import com.fastbee.iot.domain.SocialPlatform;
@@ -47,12 +46,12 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import static com.fastbee.common.core.domain.AjaxResult.error;
 import static com.fastbee.common.core.domain.AjaxResult.success;
 import static com.fastbee.common.utils.SecurityUtils.getLoginUser;
 import static com.fastbee.common.utils.SecurityUtils.getUserId;
-import static com.fastbee.iot.service.impl.SocialLoginServiceImpl.LOGIN_ERROR_MSG_REDIS_KEY;
 import static com.fastbee.iot.service.impl.SocialLoginServiceImpl.WX_BIND_REDIS_KEY;
 
 /**
@@ -191,17 +190,8 @@ public class WeChatServiceImpl implements WeChatService {
         if (StringUtils.isEmpty(weChatLoginBody.getPhoneCode())) {
             throw new ServiceException(MessageUtils.message("wechat.user.phone.certificate.gain.fail"));
         }
-        // 先获取token
-        WeChatAppResult result = getAccessToken(socialPlatform);
-        if (result == null || StringUtils.isEmpty(result.getAccessToken())) {
-            throw new ServiceException(MessageUtils.message("wechat.user.certificate.gain.fail"));
-        }
-        // 根据phoneCode获取用户手机号
-        WeChatPhoneInfo userPhoneInfo = getWechatUserPhoneInfo(weChatLoginBody.getPhoneCode(), result.getAccessToken());
-        if (userPhoneInfo == null || !userPhoneInfo.getErrCode().equals("0")) {
-            throw new ServiceException(MessageUtils.message("wechat.user.phone.certificate.gain.fail"));
-        }
-        String phoneNumber = userPhoneInfo.getPhoneInfo().getPhoneNumber();
+        String accessToken = getAccessToken(socialPlatform);
+        String phoneNumber = getWechatPhoneNumber(weChatLoginBody.getPhoneCode(), accessToken);
         SysUser sysUser = sysUserService.selectUserByPhoneNumber(phoneNumber);
         String token;
         WeChatLoginResult weChatLoginResult = new WeChatLoginResult();
@@ -363,48 +353,64 @@ public class WeChatServiceImpl implements WeChatService {
         SocialPlatform socialPlatform = socialPlatformService.selectSocialPlatformByPlatform(SocialPlatformType.WECHAT_OPEN_WEB_BIND.sourceClient);
         if (socialPlatform == null) {
             String serverName = httpServletRequest.getServerName();
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.please.config.open.platform.web.application.personal.bind.info"));
-            return "https://" + serverName + "/user/profile?wxBindMsgId=" + msgId;
+            String url = "https://" + serverName + "/user/profile?wxBindMsgId=";
+            return bindingRedirect(url, BindingResult.UNCONFIGURED, null);
         }
         String url = socialPlatform.getRedirectLoginUri();
         //获取临时票据 code
-        log.info("code:{}", code);
+        log.info("开始处理微信绑定回调");
         if (StringUtils.isEmpty(code)) {
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.you.cancel.or.not.gain.authorization.info"));
-            return url + msgId;
+            return bindingRedirect(url, BindingResult.CANCEL, null);
         }
         Long sysUserId = redisCache.getCacheObject(WX_BIND_REDIS_KEY + wxBindId);
         if (sysUserId == null) {
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.the.qr.code.has.expired"));
-            return url + msgId;
+            return bindingRedirect(url, BindingResult.EXPIRED, null);
         }
         List<SocialUser> socialUserList = socialUserService.selectBySysUserId(sysUserId);
         if (CollectionUtils.isNotEmpty(socialUserList)) {
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.your.account.already.bind.wechat"));
-            return url + msgId;
+            return bindingRedirect(url, BindingResult.ALREADY, sysUserId);
         }
-        // 组装获取accessToken的url
-        WeChatAppResult weChatAppResult = this.getAccessTokenOpenId(code, socialPlatform);
-        if (weChatAppResult == null || StringUtils.isEmpty(weChatAppResult.getAccessToken())
-                || StringUtils.isEmpty(weChatAppResult.getOpenId()) || StringUtils.isEmpty(weChatAppResult.getUnionId())) {
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.gain.wechat.info.fail"));
-            return url + msgId;
+        JSONObject authorization = parseBindingResponse(requestAuthorization(code, socialPlatform));
+        if (authorization == null
+                || !(authorization.get("access_token") instanceof String accessToken) || StringUtils.isBlank(accessToken)
+                || !(authorization.get("openid") instanceof String openId) || StringUtils.isBlank(openId)
+                || !(authorization.get("unionid") instanceof String unionId) || StringUtils.isBlank(unionId)
+                || !optionalString(authorization, "refresh_token")) {
+            return bindingRedirect(url, BindingResult.INFO_ERROR, sysUserId);
         }
-        Long bindUserId = socialUserService.selectSysUserIdByUnionId(weChatAppResult.getUnionId());
+        Long bindUserId = socialUserService.selectSysUserIdByUnionId(unionId);
         if (bindUserId != null && !bindUserId.equals(sysUserId)) {
-            String msgId = socialLoginService.genErrorId(MessageUtils.message("wechat.your.wechat.already.bind.other.account"));
-            return url + msgId;
+            return bindingRedirect(url, BindingResult.CONFLICT, sysUserId);
         }
-        SocialUser socialUser = socialUserService.selectOneByOpenIdAndUnionId(weChatAppResult.getOpenId(), weChatAppResult.getUnionId());
-        if (socialUser == null) {
-            socialUser = new SocialUser();
+        SocialUser existing = socialUserService.selectOneByOpenIdAndUnionId(openId, unionId);
+        if (existing != null) {
+            // 归属查询只返回最近一条记录，写入前还要单独核对目标行。
+            if (existing.getSysUserId() != null && !sysUserId.equals(existing.getSysUserId())) {
+                return bindingRedirect(url, BindingResult.CONFLICT, sysUserId);
+            }
+            if (!openId.equals(existing.getOpenId()) || !unionId.equals(existing.getUnionId())) {
+                return bindingRedirect(url, BindingResult.INFO_ERROR, sysUserId);
+            }
         }
-        WeChatUserInfo weChatUserInfo = this.getWeChatUserInfo(weChatAppResult.getAccessToken(), weChatAppResult.getOpenId());
+
+        JSONObject info = parseBindingResponse(requestUserInfo(accessToken, openId));
+        // 用户信息可省略 unionid，显式返回时必须与授权身份完全一致。
+        if (info == null || !openId.equals(info.get("openid"))
+                || (info.containsKey("unionid") && !unionId.equals(info.get("unionid")))
+                || !optionalString(info, "nickname") || !optionalString(info, "headimgurl")) {
+            return bindingRedirect(url, BindingResult.INFO_ERROR, sysUserId);
+        }
+
+        SocialUser socialUser = new SocialUser();
+        if (existing != null) {
+            BeanUtils.copyProperties(existing, socialUser);
+        }
         String uuid = IdUtils.randomUUID();
         Date nowDate = DateUtils.getNowDate();
-        socialUser.setUuid(uuid).setAccessToken(weChatAppResult.getAccessToken()).setRefreshToken(weChatAppResult.getRefreshToken())
-                .setOpenId(weChatUserInfo.getOpenId()).setUnionId(weChatUserInfo.getUnionId()).setSysUserId(sysUserId).setStatus("1")
-                .setNickname(weChatUserInfo.getNickname()).setUsername(weChatUserInfo.getNickname()).setAvatar(weChatUserInfo.getHeadImgUrl());
+        String nickname = info.getString("nickname");
+        socialUser.setUuid(uuid).setAccessToken(accessToken).setRefreshToken(authorization.getString("refresh_token"))
+                .setOpenId(openId).setUnionId(unionId).setSysUserId(sysUserId).setStatus("1")
+                .setNickname(nickname).setUsername(nickname).setAvatar(info.getString("headimgurl"));
         // 个人中心绑定这个也做了一个配置，标识设为了 wechat_open_web_bind,但其实都属于网站应用，所以这里还是改为使用wechat_open_web这个来记录来源吧,统一为网站来源，方便查询
         socialUser.setSource(SocialPlatformType.WECHAT_OPEN_WEB.sourceClient).setSourceClient(SocialPlatformType.WECHAT_OPEN_WEB.sourceClient);
         if (socialUser.getCreateTime() == null) {
@@ -414,21 +420,78 @@ public class WeChatServiceImpl implements WeChatService {
         socialUser.setUpdateTime(nowDate);
         socialUser.setUpdateBy("System");
         int updateResult = socialUser.getSocialUserId() == null ? socialUserService.insertSocialUser(socialUser) : socialUserService.updateSocialUser(socialUser);
-        String msg = updateResult >= 1 ? "绑定成功" : "绑定失败";
-        String msgId = socialLoginService.genErrorId(msg);
-        return url + msgId;
+        return bindingRedirect(url, updateResult >= 1 ? BindingResult.SUCCESS : BindingResult.FAILED, sysUserId);
+    }
+
+    // 与普通社交登录的错误文本隔离。仅保存固定状态和需要校验的账号，不保存回调语言或外部回执。
+    private static final String BIND_RESULT_KEY = "wechat:bind:result:v1:";
+    private static final int BIND_RESULT_SECONDS = 60;
+
+    private enum BindingResult {
+        UNCONFIGURED("wechat.please.config.open.platform.web.application.personal.bind.info", false),
+        CANCEL("wechat.you.cancel.or.not.gain.authorization.info", false),
+        EXPIRED("wechat.the.qr.code.has.expired", false),
+        ALREADY("wechat.your.account.already.bind.wechat", true),
+        CONFLICT("wechat.your.wechat.already.bind.other.account", true),
+        INFO_ERROR("wechat.gain.wechat.info.fail", true),
+        SUCCESS("bind.success", true),
+        FAILED("bind.fail", true);
+
+        private final String messageKey;
+        private final boolean requiresAccount;
+
+        BindingResult(String messageKey, boolean requiresAccount) {
+            this.messageKey = messageKey;
+            this.requiresAccount = requiresAccount;
+        }
+
+        private String cacheValue(Long userId) {
+            return requiresAccount ? name() + ":" + userId : name();
+        }
+    }
+
+    private String bindingRedirect(String url, BindingResult result, Long userId) {
+        String id = IdUtils.simpleUUID();
+        redisCache.setCacheObject(BIND_RESULT_KEY + id, result.cacheValue(userId), BIND_RESULT_SECONDS, TimeUnit.SECONDS);
+        return url + id;
+    }
+
+    private boolean optionalString(JSONObject data, String key) {
+        return data.get(key) == null || data.get(key) instanceof String;
+    }
+
+    private JSONObject parseBindingResponse(String body) {
+        if (StringUtils.isBlank(body)) {
+            return null;
+        }
+        Object parsed;
+        try {
+            parsed = JSON.parse(body);
+        } catch (RuntimeException ignored) {
+            // 外部解析异常可能携带原始响应，交由回调返回原有的失败消息标识。
+            return null;
+        }
+        if (!(parsed instanceof JSONObject data)) {
+            return null;
+        }
+        Object code = data.get("errcode");
+        return !data.containsKey("errcode") || Integer.valueOf(0).equals(code) || "0".equals(code) ? data : null;
     }
 
     @Override
     public AjaxResult getWxBindMsg(String wxBindMsgId) {
-        String errorMsg = redisCache.getCacheObject(LOGIN_ERROR_MSG_REDIS_KEY + wxBindMsgId);
-        if (StringUtils.isEmpty(errorMsg)) {
-            return success();
-        } else if ("绑定成功".equals(errorMsg)) {
-            return success(errorMsg);
-        } else {
-            return error(errorMsg);
+        Object cached = redisCache.getCacheObject(BIND_RESULT_KEY + wxBindMsgId);
+        if (cached instanceof String value) {
+            Long userId = getUserId();
+            // 全值比对，旧文本、无归属的成功状态和其他账号的结果均不可信。
+            for (BindingResult result : BindingResult.values()) {
+                if ((!result.requiresAccount || userId != null) && result.cacheValue(userId).equals(value)) {
+                    String message = MessageUtils.message(result.messageKey);
+                    return result == BindingResult.SUCCESS ? success(message) : error(message);
+                }
+            }
         }
+        return error(MessageUtils.message("wechat.bind.result.unknown"));
     }
 
     /**
@@ -437,9 +500,12 @@ public class WeChatServiceImpl implements WeChatService {
      * @return WeChatAppResult
      */
     private WeChatAppResult getAccessTokenOpenId(String code, SocialPlatform socialPlatform) {
+        return JSON.parseObject(requestAuthorization(code, socialPlatform), WeChatAppResult.class);
+    }
+
+    private String requestAuthorization(String code, SocialPlatform socialPlatform) {
         String url = WE_CHAT_APP_API_CODE_TO_ACCESS_TOKEN_URL + "?appid=" + socialPlatform.getClientId() + "&secret=" + socialPlatform.getSecretKey() + "&code=" + code + "&grant_type=authorization_code";
-        String s = HttpUtils.sendGet(url);
-        return JSON.parseObject(s, WeChatAppResult.class);
+        return HttpUtils.sendGet(url);
     }
 
     /**
@@ -449,9 +515,12 @@ public class WeChatServiceImpl implements WeChatService {
      * @return WeChatUserInfo
      */
     private WeChatUserInfo getWeChatUserInfo(String accessToken, String openId) {
+        return JSON.parseObject(requestUserInfo(accessToken, openId), WeChatUserInfo.class);
+    }
+
+    private String requestUserInfo(String accessToken, String openId) {
         String url = WE_CHAT_API_TO_USER_INFO_URL + "?access_token=" + accessToken + "&openid=" + openId;
-        String s = HttpUtils.sendGet(url);
-        return JSON.parseObject(s, WeChatUserInfo.class);
+        return HttpUtils.sendGet(url);
     }
 
     /**
@@ -471,22 +540,46 @@ public class WeChatServiceImpl implements WeChatService {
      * @param code 凭证
      * @return 手机号信息
      */
-    private WeChatPhoneInfo getWechatUserPhoneInfo(String code, String accessToken) {
+    private String getWechatPhoneNumber(String code, String accessToken) {
         String url = WE_CHAT_API_TO_USER_PHONE_INFO_URL + accessToken;
         HashMap<String, String> map = new HashMap<>();
         map.put("code", code);
         String s = HttpUtils.sendPost(url, JSONObject.toJSONString(map));
-        return JSON.parseObject(s, WeChatPhoneInfo.class);
+        JSONObject result = parseMiniResponse(s);
+        if (result == null || !"0".equals(result.getString("errcode"))
+                || !(result.get("phone_info") instanceof JSONObject info)
+                || !(info.get("phoneNumber") instanceof String number) || StringUtils.isBlank(number)) {
+            throw new ServiceException(MessageUtils.message("wechat.user.phone.certificate.gain.fail"));
+        }
+        return number;
     }
 
     /**
      * 小程序获取微信用户accessToken
      * @param socialPlatform 用户登录code
-     * @return WeChatAppResult
+     * @return 小程序接口调用凭据
      */
-    private WeChatAppResult getAccessToken(SocialPlatform socialPlatform) {
+    private String getAccessToken(SocialPlatform socialPlatform) {
         String url = WE_CHAT_MINI_PROGRAM_API_TO_ACCESS_TOKEN_URL + "&appid=" + socialPlatform.getClientId() + "&secret=" + socialPlatform.getSecretKey();
         String s = HttpUtils.sendGet(url);
-        return JSON.parseObject(s, WeChatAppResult.class);
+        JSONObject result = parseMiniResponse(s);
+        // 成功响应可省略错误码，有明确错误时即使附带凭据也不能继续。
+        if (result == null || (result.containsKey("errcode") && !"0".equals(result.getString("errcode")))
+                || !(result.get("access_token") instanceof String token) || StringUtils.isBlank(token)) {
+            throw new ServiceException(MessageUtils.message("wechat.user.certificate.gain.fail"));
+        }
+        return token;
+    }
+
+    private JSONObject parseMiniResponse(String body) {
+        if (StringUtils.isBlank(body)) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(body);
+        } catch (RuntimeException ignored) {
+            // 解析异常可能包含外部原文。由调用方按失败阶段生成本地化业务错误。
+            return null;
+        }
     }
 }

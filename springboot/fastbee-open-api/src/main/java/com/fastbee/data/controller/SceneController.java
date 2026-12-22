@@ -6,6 +6,7 @@ import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.core.page.TableDataInfo;
 import com.fastbee.common.enums.BusinessType;
+import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.poi.ExcelUtil;
 import com.fastbee.iot.domain.Scene;
 import com.fastbee.iot.service.ISceneService;
@@ -81,7 +82,7 @@ public class SceneController extends BaseController
     {
         LoginUser loginUser = getLoginUser();
         if (loginUser == null || loginUser.getUser() == null) {
-            return error("请登录后重试！");
+            return error(MessageUtils.message("user.not.login"));
         }
         scene.setUserId(loginUser.getUser().getUserId());
         scene.setUserName(loginUser.getUser().getUserName());

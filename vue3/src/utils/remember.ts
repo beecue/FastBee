@@ -1,6 +1,7 @@
 import type { StoragePort } from '../types';
 const VALUE_KEY = 'fastbee.rememberedLogin';
 const KEY_KEY = 'fastbee.rememberedLoginKey';
+export type RememberedChoice = { key: string; value: string };
 const LIFETIME = 30 * 24 * 60 * 60 * 1000;
 function encode(bytes: Uint8Array): string { return btoa(String.fromCharCode(...bytes)); }
 function decode(value: string): Uint8Array<ArrayBuffer> { return Uint8Array.from(atob(value), char => char.charCodeAt(0)); }
@@ -9,14 +10,22 @@ export class RememberedLogin {
   constructor(private readonly storage: StoragePort, private readonly cryptoProvider: Crypto = globalThis.crypto) {}
   async save(username: string, password: string, remember: boolean): Promise<void> {
     if (!remember) { this.clear(); return; }
+    this.commit(await this.prepare(username, password));
+  }
+  // 恢复期间仅保留已加密的记录，当前账号通过身份校验后才写入。
+  async prepare(username: string, password: string): Promise<RememberedChoice> {
     if (!this.cryptoProvider?.subtle) throw new Error('Web Crypto unavailable');
     const rawKey = this.storage.getItem(KEY_KEY);
     const keyBytes = rawKey ? decode(rawKey) : this.cryptoProvider.getRandomValues(new Uint8Array(32));
     const key = await this.cryptoProvider.subtle.importKey('raw', keyBytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
     const iv = this.cryptoProvider.getRandomValues(new Uint8Array(12));
     const cipher = await this.cryptoProvider.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(password));
-    this.storage.setItem(KEY_KEY, encode(keyBytes));
-    this.storage.setItem(VALUE_KEY, JSON.stringify({ username, cipher: encode(new Uint8Array(cipher)), iv: encode(iv), expires: Date.now() + LIFETIME }));
+    const value = JSON.stringify({ username, cipher: encode(new Uint8Array(cipher)), iv: encode(iv), expires: Date.now() + LIFETIME });
+    return { key: encode(keyBytes), value };
+  }
+  commit(choice: RememberedChoice) {
+    this.storage.setItem(KEY_KEY, choice.key);
+    this.storage.setItem(VALUE_KEY, choice.value);
   }
   async load(): Promise<{ username: string; password: string } | null> {
     try {

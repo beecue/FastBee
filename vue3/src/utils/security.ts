@@ -29,7 +29,7 @@ export function safeRedirect(value: unknown, fallback = '/index'): string {
   let decoded: string;
   try { decoded = decodeURIComponent(value); } catch { return fallback; }
   const path = decoded.split(/[?#]/)[0];
-  if (!decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('\\') || (Array.from(decoded).some(char => char.charCodeAt(0) < 32) || path.includes(' ')) || ['/login','/register','/change-password'].some(item => path === item || path.startsWith(item + '/'))) return fallback;
+  if (!decoded.startsWith('/') || decoded.startsWith('//') || decoded.includes('\\') || (Array.from(decoded).some(char => char.charCodeAt(0) < 32) || path.includes(' ')) || ['/login','/register','/change-password','/auth-redirect','/bind','/session-error'].some(item => path.toLowerCase() === item || path.toLowerCase().startsWith(item + '/'))) return fallback;
   return value;
 }
 export function safeExternal(value: unknown): string | undefined {

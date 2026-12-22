@@ -239,6 +239,10 @@ public class SocialLoginServiceImpl implements ISocialLoginService {
     @Override
     public AjaxResult bindLogin(BindLoginBody bindLoginBody, String language) {
         BindIdValue bindValue = redisCache.getCacheObject(BIND_REDIS_KEY + bindLoginBody.getBindId());
+        // 绑定标识可能在预检后过期或已被消费，登录前再次确认。
+        if (bindValue == null) {
+            return error(HttpStatus.CONFLICT, MessageUtils.message("socialLogin.bindLogin.expired"));
+        }
         SocialUser socialUser = findSocialUser(bindValue.getUuid(), bindValue.getSource());
         AjaxResult checkAjax = checkSocialUser(socialUser, bindLoginBody.getBindId());
         if (checkAjax != null) {
@@ -277,9 +281,13 @@ public class SocialLoginServiceImpl implements ISocialLoginService {
     @Override
     public AjaxResult bindRegister(BindRegisterBody bindRegisterBody, String language) {
         if (!("true".equals(iSysConfigService.selectConfigByKey("sys.account.registerUser")))) {
-            return error("当前系统没有开启注册功能！");
+            return error(MessageUtils.message("sysRegister.fail.not.enable.register"));
         }
         BindIdValue bindValue = redisCache.getCacheObject(BIND_REDIS_KEY + bindRegisterBody.getBindId());
+        // 预检与提交之间绑定请求可能已过期，不能继续创建账号。
+        if (bindValue == null) {
+            return error(HttpStatus.CONFLICT, MessageUtils.message("socialLogin.binding.expired"));
+        }
         SocialUser socialUser = findSocialUser(bindValue.getUuid(), bindValue.getSource());
         AjaxResult checkAjax = checkSocialUser(socialUser, bindRegisterBody.getBindId());
         if (checkAjax != null) {

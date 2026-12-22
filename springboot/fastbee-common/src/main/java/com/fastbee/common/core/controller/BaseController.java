@@ -1,13 +1,11 @@
 package com.fastbee.common.core.controller;
 
-import com.fastbee.common.constant.CacheConstants;
 import com.fastbee.common.constant.HttpStatus;
 import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.core.page.PageDomain;
 import com.fastbee.common.core.page.TableDataInfo;
 import com.fastbee.common.core.page.TableSupport;
-import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.utils.*;
 import com.fastbee.common.utils.sql.SqlUtil;
 import com.github.pagehelper.PageHelper;
@@ -17,7 +15,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.InitBinder;
 
-import jakarta.annotation.Resource;
 import java.beans.PropertyEditorSupport;
 import java.util.Date;
 import java.util.List;
@@ -30,9 +27,6 @@ import java.util.List;
 public class BaseController
 {
     protected final Logger logger = LoggerFactory.getLogger(this.getClass());
-
-    @Resource
-    private RedisCache redisCache;
 
     /**
      * 将前台传递过来的日期格式的字符串，自动转化为Date类型
@@ -183,18 +177,11 @@ public class BaseController
     }
 
     /**
-     * 获取用户缓存信息
-     * 由于不同端不能获取最新用户信息，所以优先以用户id缓存key获取用户信息
+     * 使用本次认证已复核的用户，避免按用户 ID 跨会话读取旧身份。
      */
     public LoginUser getLoginUser()
     {
-        LoginUser loginUser = SecurityUtils.getLoginUser();
-        Long userId = loginUser.getUserId();
-        if (userId != null) {
-            String userKey = CacheConstants.LOGIN_USERID_KEY + userId;
-            return redisCache.getCacheObject(userKey);
-        }
-        return loginUser;
+        return SecurityUtils.getLoginUser();
     }
 
     /**

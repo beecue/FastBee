@@ -1,25 +1,76 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { reactive, ref } from 'vue';
 import AuthFrame from '../components/AuthFrame.vue';
 import { useServices } from '../core/services';
-import { validateRegistration } from '../utils/security';
-import { errorText } from '../types';
-const s = useServices(), t = s.t, route = useRoute();
-const form = reactive({ username: '', phonenumber: '', password: '', confirmPassword: '', code: '', uuid: '', bindId: typeof route.query.bindId === 'string' ? route.query.bindId : undefined });
-const agree = ref(false), busy = ref(false), error = ref(''), captcha = ref(''), enabled = ref(true);
-async function loadCaptcha() { try { const value = await s.api.captcha(); enabled.value = value.captchaEnabled !== false; captcha.value = value.img ? 'data:image/gif;base64,' + value.img : ''; form.uuid = value.uuid ?? ''; } catch { error.value = t('auth.captchaUnavailable'); } }
+import { useAuthCallback } from '../core/auth-callback';
+import { safeRedirect, validateRegistration } from '../utils/security';
+import { errorText, isRecord } from '../types';
+
+const s = useServices(), t = s.t;
+const { binding, waiting, superseded, problem, retryable, retry, signal, ready, expired, error, busy,
+  captcha, enabled, refreshing, captchaFailed, code, uuid, loadCaptcha } = useAuthCallback(s, true);
+const form = reactive({ username: '', phonenumber: '', password: '', confirmPassword: '' });
+const agree = ref(false);
+
 async function submit() {
-  const validation = enabled.value && !form.code ? 'validation.required' : validateRegistration(form.username,form.phonenumber,form.password,form.confirmPassword);
+  if (!ready()) return;
+  const validation = enabled.value && !code.value ? 'validation.required' :
+    validateRegistration(form.username, form.phonenumber, form.password, form.confirmPassword);
   if (validation || !agree.value) { error.value = t(validation ?? 'auth.privacyRequired'); return; }
+  const current = signal();
+  const data = { ...form, code: code.value, uuid: uuid.value };
   busy.value = true;
-  try { await (form.bindId ? s.api.bindRegister(form) : s.api.register(form)); s.ui.success(t('auth.registered')); await s.router.replace('/login'); }
-  catch (cause) { error.value = errorText(cause); await loadCaptcha(); } finally { busy.value = false; }
+  error.value = '';
+  try {
+    const result = binding.value
+      ? await s.api.bindRegister({ ...data, bindId: binding.value }, current)
+      : await s.api.register(data, current);
+    if (result?.code !== 200) throw new Error(t('request.failed'));
+    if (current.aborted) return;
+    const signedIn = s.user.ready && !!s.user.token;
+    s.ui.success(t(signedIn ? 'auth.registeredKeepSession' : 'auth.registered'));
+    await s.router.replace(signedIn ? safeRedirect(s.router.currentRoute.value.query.redirect) : '/login');
+  } catch (cause) {
+    if (current.aborted) return;
+    if (binding.value && isRecord(cause) && cause.code === 409) { expired(); return; }
+    error.value = errorText(cause);
+    await loadCaptcha();
+  } finally {
+    if (!current.aborted) busy.value = false;
+  }
 }
-onMounted(loadCaptcha);
 </script>
-<template><AuthFrame :title="t('auth.register')"><el-alert v-if="error" :title="error" type="error" :closable="false" /><el-form label-position="top" @submit.prevent="submit">
-<el-form-item v-for="item in (['username','phonenumber','password','confirmPassword'] as const)" :key="item" :label="item === 'phonenumber' ? t('auth.phone') : t('auth.' + item)" required><el-input v-model="form[item]" :type="item.toLowerCase().includes('password') ? 'password' : 'text'" :show-password="item.toLowerCase().includes('password')" :autocomplete="item === 'username' ? 'username' : item === 'phonenumber' ? 'tel' : 'new-password'" /></el-form-item>
-<el-form-item v-if="enabled" :label="t('auth.captcha')" required><div class="captcha-row"><el-input v-model="form.code" autocomplete="off" /><button class="captcha-button" type="button" :aria-label="t('auth.refreshCaptcha')" @click="loadCaptcha"><img v-if="captcha" :src="captcha" :alt="t('auth.captcha')" /><span v-else>{{ t('app.retry') }}</span></button></div></el-form-item>
-<el-checkbox v-model="agree">{{ t('auth.privacy') }}</el-checkbox><a href="https://fastbee.cn/privacy-policy.html" target="_blank" rel="noopener noreferrer">{{ t('auth.privacyLink') }}</a>
-<el-button class="auth-submit" type="primary" native-type="submit" :loading="busy">{{ t('auth.register') }}</el-button></el-form><RouterLink to="/login">{{ t('auth.hasAccount') }}</RouterLink></AuthFrame></template>
+<template>
+  <AuthFrame registration :title="binding ? t('auth.linkRegister') : t('auth.register')"
+             :waiting="waiting" :session-changed="superseded" :problem="problem" :retryable="retryable" @retry="retry">
+    <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
+    <el-form label-position="top" @submit.prevent="submit">
+      <el-form-item v-for="item in (['username','phonenumber','password','confirmPassword'] as const)" :key="item"
+                    :label="item === 'phonenumber' ? t('auth.phone') : t('auth.' + item)" required>
+        <el-input v-model="form[item]" :type="item.toLowerCase().includes('password') ? 'password' : 'text'"
+                  :show-password="item.toLowerCase().includes('password')"
+                  :autocomplete="item === 'username' ? 'username' : item === 'phonenumber' ? 'tel' : 'new-password'" />
+      </el-form-item>
+      <el-form-item v-if="enabled" :label="t('auth.captcha')" required>
+        <div class="captcha-row">
+          <el-input v-model="code" autocomplete="off" />
+          <button class="captcha-button" type="button" :disabled="busy || refreshing" :aria-label="t('auth.refreshCaptcha')" @click="loadCaptcha">
+            <img v-if="captcha" :src="captcha" :alt="t('auth.captcha')" /><span v-else>{{ t('app.retry') }}</span>
+          </button>
+        </div>
+      </el-form-item>
+      <div class="privacy">
+        <el-checkbox v-model="agree">{{ t('auth.privacy') }}</el-checkbox>
+        <a href="https://fastbee.cn/privacy-policy.html" target="_blank" rel="noopener noreferrer">{{ t('auth.privacyLink') }}</a>
+      </div>
+      <el-button class="auth-submit" type="primary" native-type="submit" :loading="busy" :disabled="refreshing || captchaFailed">
+        {{ binding ? t('auth.linkRegister') : t('auth.register') }}
+      </el-button>
+    </el-form>
+  </AuthFrame>
+</template>
+<style scoped>
+.privacy { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 14px; }
+.privacy .el-checkbox { height: auto; min-height: 32px; white-space: normal; margin: 0; }
+.privacy :deep(.el-checkbox__label) { line-height: 1.5; }
+</style>

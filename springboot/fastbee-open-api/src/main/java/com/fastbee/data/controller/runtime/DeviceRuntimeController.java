@@ -8,6 +8,7 @@ import com.fastbee.common.core.page.TableDataInfo;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.enums.ThingsModelType;
 import com.fastbee.common.exception.ServiceException;
+import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.StringUtils;
 import com.fastbee.iot.domain.DeviceLog;
 import com.fastbee.iot.domain.FunctionLog;
@@ -79,8 +80,14 @@ public class DeviceRuntimeController extends BaseController {
     //@SaCheckPermission("iot:service:get")
     @Operation(summary = "根据messageId查询服务回执", description = "根据messageId查询服务回执", method = "GET", responses = @ApiResponse(responseCode = "200", content = @Content(schema = @Schema(implementation = AjaxResult.class))))
     public AjaxResult reply(String serialNumber, String messageId) {
-        if (StringUtils.isEmpty(messageId) || StringUtils.isEmpty(serialNumber)) {
-            throw new ServiceException("消息id为空");
+        boolean missingMessageId = StringUtils.isEmpty(messageId);
+        boolean missingSerialNumber = StringUtils.isEmpty(serialNumber);
+        if (missingMessageId && missingSerialNumber) {
+            throw new ServiceException(MessageUtils.message("runtime.reply.serial.and.message.required"));
+        }
+        if (missingMessageId || missingSerialNumber) {
+            String key = missingMessageId ? "runtime.message.id.null" : "device.serialNumber.not.empty";
+            throw new ServiceException(MessageUtils.message(key));
         }
         // TODO - 根据消息id查询
         //DeviceTdReq req = new DeviceTdReq();

@@ -58,15 +58,30 @@ public class FunctionLogController extends BaseController
     @InitBinder("functionLog")
     public void bindLogRange(WebDataBinder binder) {
         List<String> dateFields = List.of("beginTime", "endTime");
-        // 全局处理器直接展示首个字段错误，日期转换失败时不向用户暴露框架描述与原值。
+        // 全局处理器展示首个字段错误。仅替换本表单的类型转换提示，保留绑定失败和字段顺序。
         binder.setBindingErrorProcessor(new DefaultBindingErrorProcessor() {
             @Override
             public void processPropertyAccessException(PropertyAccessException ex, BindingResult result) {
                 String field = ex.getPropertyName();
-                if (ex instanceof TypeMismatchException && field != null && dateFields.contains(field)) {
+                String key = null;
+                if (ex instanceof TypeMismatchException && field != null) {
+                    key = switch (field) {
+                        case "id" -> "iot.functionLog.id.invalid";
+                        case "deviceId" -> "iot.functionLog.deviceId.invalid";
+                        case "funType" -> "iot.functionLog.funType.invalid";
+                        case "mode" -> "iot.functionLog.mode.invalid";
+                        case "userId" -> "iot.functionLog.userId.invalid";
+                        case "resultCode" -> "iot.functionLog.resultCode.invalid";
+                        case "beginTime", "endTime" -> "iot.functionLog.date.invalid";
+                        // 集合整体和下标绑定可能分别失败，不改变属性名或首错顺序。
+                        default -> field.equals("list") || field.startsWith("list[")
+                                ? "iot.functionLog.list.invalid" : null;
+                    };
+                }
+                if (key != null) {
                     result.addError(new FieldError(result.getObjectName(), field, null, true,
                             result.resolveMessageCodes(ex.getErrorCode(), field), null,
-                            MessageUtils.message("iot.functionLog.date.invalid")));
+                            MessageUtils.message(key)));
                     return;
                 }
                 super.processPropertyAccessException(ex, result);

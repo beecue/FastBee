@@ -7,6 +7,7 @@ import com.fastbee.common.constant.Constants;
 import com.fastbee.common.constant.UserConstants;
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.common.core.redis.RedisCache;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.exception.user.CaptchaException;
 import com.fastbee.common.exception.user.CaptchaExpireException;
 import com.fastbee.common.utils.DateUtils;
@@ -132,47 +133,47 @@ public class ToolServiceImpl implements IToolService
 
         if (StringUtils.isEmpty(username))
         {
-            msg = "用户名不能为空";
+            msg = MessageUtils.message("user.register.username.required");
         }
         else if (StringUtils.isEmpty(password))
         {
-            msg = "用户密码不能为空";
+            msg = MessageUtils.message("user.register.password.required");
         }
         else if (username.length() < UserConstants.USERNAME_MIN_LENGTH
                 || username.length() > UserConstants.USERNAME_MAX_LENGTH)
         {
-            msg = "账户长度必须在2到20个字符之间";
+            msg = MessageUtils.message("user.register.username.length", UserConstants.USERNAME_MIN_LENGTH, UserConstants.USERNAME_MAX_LENGTH);
         }
         else if (password.length() < UserConstants.PASSWORD_MIN_LENGTH
                 || password.length() > UserConstants.PASSWORD_MAX_LENGTH)
         {
-            msg = "密码长度必须在5到20个字符之间";
+            msg = MessageUtils.message("user.register.password.length", UserConstants.PASSWORD_MIN_LENGTH, UserConstants.PASSWORD_MAX_LENGTH);
         }
         else if (!userService.checkUserNameUnique(sysUser))
         {
-            msg = "保存用户'" + username + "'失败，注册账号已存在";
+            msg = MessageUtils.message("user.register.username.exists", username);
         }else if (!checkPhoneUnique(phonenumber))
         {
-            msg = "保存用户'" + username + "'失败，注册手机号码已存在";
+            msg = MessageUtils.message("user.register.phone.exists", username);
         }
         else
         {
             sysUser.setNickName(username);
             sysUser.setPhonenumber(phonenumber);
             sysUser.setPassword(SecurityUtils.encryptPassword(registerBody.getPassword()));
-            boolean regFlag = userService.registerUser(sysUser);
-            //分配普通用户角色(1=超级管理员，2=设备租户，3=普通用户，4=游客)
-            Long[] roleIds={3L};
-            userService.insertUserAuth(sysUser.getUserId(),roleIds);
-            if (!regFlag)
+            if (!userService.registerUser(sysUser))
             {
-                msg = "注册失败,请联系系统管理人员";
+                return MessageUtils.message("user.register.failed");
             }
-            else
+            Long userId = sysUser.getUserId();
+            if (userId == null || userId <= 0)
             {
-                AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.REGISTER,
-                        MessageUtils.message("user.register.success")));
+                // 新增后缺少有效主键，抛出异常让注册事务回滚。
+                throw new ServiceException(MessageUtils.message("user.register.failed"));
             }
+            userService.insertUserAuth(userId, new Long[]{3L});
+            AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.REGISTER,
+                    MessageUtils.message("user.register.success")));
         }
         return msg;
     }
@@ -191,45 +192,48 @@ public class ToolServiceImpl implements IToolService
 
         if (StringUtils.isEmpty(username))
         {
-            msg = "用户名不能为空";
+            msg = MessageUtils.message("user.register.username.required");
         }
         else if (StringUtils.isEmpty(password))
         {
-            msg = "用户密码不能为空";
+            msg = MessageUtils.message("user.register.password.required");
         }
         else if (username.length() < UserConstants.USERNAME_MIN_LENGTH
                 || username.length() > UserConstants.USERNAME_MAX_LENGTH)
         {
-            msg = "账户长度必须在2到20个字符之间";
+            msg = MessageUtils.message("user.register.username.length", UserConstants.USERNAME_MIN_LENGTH, UserConstants.USERNAME_MAX_LENGTH);
         }
         else if (password.length() < UserConstants.PASSWORD_MIN_LENGTH
                 || password.length() > UserConstants.PASSWORD_MAX_LENGTH)
         {
-            msg = "密码长度必须在5到20个字符之间";
+            msg = MessageUtils.message("user.register.password.length", UserConstants.PASSWORD_MIN_LENGTH, UserConstants.PASSWORD_MAX_LENGTH);
         }
         else if (!userService.checkUserNameUnique(sysUser))
         {
-            msg = "保存用户'" + username + "'失败，注册账号已存在";
+            msg = MessageUtils.message("user.register.mini.username.exists");
         }else if (!checkPhoneUnique(phonenumber))
         {
-            msg = "保存用户'" + username + "'失败，注册手机号码已存在";
+            msg = MessageUtils.message("user.register.mini.phone.exists");
         }
         else
         {
             sysUser.setNickName(username);
             sysUser.setPhonenumber(phonenumber);
             sysUser.setPassword(SecurityUtils.encryptPassword(registerBody.getPassword()));
-            boolean regFlag = userService.registerUser(sysUser);
-            //分配普通用户角色(1=超级管理员，2=设备租户，3=普通用户，4=游客)
-            Long[] roleIds={3L};
-            userService.insertUserAuth(sysUser.getUserId(),roleIds);
-            registerUserOutput.setSysUserId(sysUser.getUserId());
-            if (!regFlag)
+            if (!userService.registerUser(sysUser))
             {
-                msg = "注册失败,请联系系统管理人员";
+                msg = MessageUtils.message("user.register.failed");
             }
             else
             {
+                Long userId = sysUser.getUserId();
+                if (userId == null || userId <= 0)
+                {
+                    // 新增后缺少有效主键，抛出异常让注册事务回滚。
+                    throw new ServiceException(MessageUtils.message("user.register.failed"));
+                }
+                userService.insertUserAuth(userId, new Long[]{3L});
+                registerUserOutput.setSysUserId(userId);
                 AsyncManager.me().execute(AsyncFactory.recordLogininfor(username, Constants.REGISTER,
                         MessageUtils.message("user.register.success")));
             }

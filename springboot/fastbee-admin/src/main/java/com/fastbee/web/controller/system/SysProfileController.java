@@ -80,22 +80,40 @@ public class SysProfileController extends BaseController
     public AjaxResult updateProfile(@RequestBody SysUser user)
     {
         LoginUser loginUser = getLoginUser();
-        SysUser currentUser = loginUser.getUser();
-        currentUser.setNickName(user.getNickName());
-        currentUser.setEmail(user.getEmail());
-        currentUser.setPhonenumber(user.getPhonenumber());
-        currentUser.setSex(user.getSex());
-        if (StringUtils.isNotEmpty(user.getPhonenumber()) && !userService.checkPhoneUnique(currentUser))
+        // 校验和写入使用独立对象，避免提前改动会话或将完整账号传给通用更新映射。
+        SysUser update = new SysUser(loginUser.getUserId());
+        update.setNickName(user.getNickName());
+        update.setEmail(user.getEmail());
+        update.setPhonenumber(user.getPhonenumber());
+        update.setSex(user.getSex());
+        if (StringUtils.isNotEmpty(update.getPhonenumber()) && !userService.checkPhoneUnique(update))
         {
-            return error(StringUtils.format(MessageUtils.message("user.update.failed.phone.exists"), user.getUserName()));
+            return error(StringUtils.format(MessageUtils.message("user.update.failed.phone.exists"), loginUser.getUsername()));
         }
-        if (StringUtils.isNotEmpty(user.getEmail()) && !userService.checkEmailUnique(currentUser))
+        if (StringUtils.isNotEmpty(update.getEmail()) && !userService.checkEmailUnique(update))
         {
-            return error(StringUtils.format(MessageUtils.message("user.update.failed.email.exists"), user.getUserName()));
+            return error(StringUtils.format(MessageUtils.message("user.update.failed.email.exists"), loginUser.getUsername()));
         }
-        if (userService.updateUserProfile(currentUser) > 0)
+        if (userService.updateUserProfile(update) > 0)
         {
-            // 更新缓存用户信息
+            // 与 SysUserMapper.updateUser 对齐，邮箱和手机号可清空，昵称和性别仅跳过 null 和空串。
+            SysUser currentUser = loginUser.getUser();
+            if (update.getNickName() != null && !update.getNickName().isEmpty())
+            {
+                currentUser.setNickName(update.getNickName());
+            }
+            if (update.getEmail() != null)
+            {
+                currentUser.setEmail(update.getEmail());
+            }
+            if (update.getPhonenumber() != null)
+            {
+                currentUser.setPhonenumber(update.getPhonenumber());
+            }
+            if (update.getSex() != null && !update.getSex().isEmpty())
+            {
+                currentUser.setSex(update.getSex());
+            }
             tokenService.setLoginUser(loginUser);
             return success();
         }

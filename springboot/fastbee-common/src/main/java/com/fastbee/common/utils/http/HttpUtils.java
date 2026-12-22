@@ -67,39 +67,41 @@ public class HttpUtils
     {
         StringBuilder result = new StringBuilder();
         BufferedReader in = null;
+        String phase = "连接";
         try
         {
             String urlNameString = StringUtils.isNotBlank(param) ? url + "?" + param : url;
-            log.info("sendGet - {}", urlNameString);
+            log.info("sendGet 开始请求");
             URL realUrl = new URL(urlNameString);
             URLConnection connection = realUrl.openConnection();
             connection.setRequestProperty("accept", "*/*");
             connection.setRequestProperty("connection", "Keep-Alive");
             connection.setRequestProperty("user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
             connection.connect();
+            phase = "读取";
             in = new BufferedReader(new InputStreamReader(connection.getInputStream(), contentType));
             String line;
             while ((line = in.readLine()) != null)
             {
                 result.append(line);
             }
-            log.info("recv - {}", result);
+            log.info("sendGet 接收完成");
         }
         catch (ConnectException e)
         {
-            log.error("调用HttpUtils.sendGet ConnectException, url=" + url + ",param=" + param, e);
+            logFailure("sendGet", phase, e);
         }
         catch (SocketTimeoutException e)
         {
-            log.error("调用HttpUtils.sendGet SocketTimeoutException, url=" + url + ",param=" + param, e);
+            logFailure("sendGet", phase, e);
         }
         catch (IOException e)
         {
-            log.error("调用HttpUtils.sendGet IOException, url=" + url + ",param=" + param, e);
+            logFailure("sendGet", phase, e);
         }
         catch (Exception e)
         {
-            log.error("调用HttpsUtil.sendGet Exception, url=" + url + ",param=" + param, e);
+            logFailure("sendGet", phase, e);
         }
         finally
         {
@@ -112,7 +114,7 @@ public class HttpUtils
             }
             catch (Exception ex)
             {
-                log.error("调用in.close Exception, url=" + url + ",param=" + param, ex);
+                logFailure("sendGet", "关闭", ex);
             }
         }
         return result.toString();
@@ -143,9 +145,10 @@ public class HttpUtils
         PrintWriter out = null;
         BufferedReader in = null;
         StringBuilder result = new StringBuilder();
+        String phase = "连接";
         try
         {
-            log.info("sendPost - {}", url);
+            log.info("sendPost 开始请求");
             URL realUrl = new URL(url);
             URLConnection conn = realUrl.openConnection();
             conn.setRequestProperty("accept", "*/*");
@@ -156,31 +159,33 @@ public class HttpUtils
             conn.setDoOutput(true);
             conn.setDoInput(true);
             out = new PrintWriter(conn.getOutputStream());
+            phase = "发送";
             out.print(param);
             out.flush();
+            phase = "读取";
             in = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
             String line;
             while ((line = in.readLine()) != null)
             {
                 result.append(line);
             }
-            log.info("recv - {}", result);
+            log.info("sendPost 接收完成");
         }
         catch (ConnectException e)
         {
-            log.error("调用HttpUtils.sendPost ConnectException, url=" + url + ",param=" + param, e);
+            logFailure("sendPost", phase, e);
         }
         catch (SocketTimeoutException e)
         {
-            log.error("调用HttpUtils.sendPost SocketTimeoutException, url=" + url + ",param=" + param, e);
+            logFailure("sendPost", phase, e);
         }
         catch (IOException e)
         {
-            log.error("调用HttpUtils.sendPost IOException, url=" + url + ",param=" + param, e);
+            logFailure("sendPost", phase, e);
         }
         catch (Exception e)
         {
-            log.error("调用HttpsUtil.sendPost Exception, url=" + url + ",param=" + param, e);
+            logFailure("sendPost", phase, e);
         }
         finally
         {
@@ -197,7 +202,7 @@ public class HttpUtils
             }
             catch (IOException ex)
             {
-                log.error("调用in.close Exception, url=" + url + ",param=" + param, ex);
+                logFailure("sendPost", "关闭", ex);
             }
         }
         return result.toString();
@@ -212,9 +217,10 @@ public class HttpUtils
     {
         StringBuilder result = new StringBuilder();
         String urlNameString = url + "?" + param;
+        String phase = "连接";
         try
         {
-            log.info("sendSSLPost - {}", urlNameString);
+            log.info("sendSSLPost 开始请求");
             SSLContext sc = SSLContext.getInstance("SSL");
             sc.init(null, new TrustManager[] { new TrustAnyTrustManager() }, new java.security.SecureRandom());
             URL console = new URL(urlNameString);
@@ -230,6 +236,7 @@ public class HttpUtils
             conn.setSSLSocketFactory(sc.getSocketFactory());
             conn.setHostnameVerifier(new TrustAnyHostnameVerifier());
             conn.connect();
+            phase = "读取";
             InputStream is = conn.getInputStream();
             BufferedReader br = new BufferedReader(new InputStreamReader(is));
             String ret = "";
@@ -240,27 +247,34 @@ public class HttpUtils
                     result.append(new String(ret.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8));
                 }
             }
-            log.info("recv - {}", result);
+            log.info("sendSSLPost 接收完成");
+            phase = "关闭";
             conn.disconnect();
             br.close();
         }
         catch (ConnectException e)
         {
-            log.error("调用HttpUtils.sendSSLPost ConnectException, url=" + url + ",param=" + param, e);
+            logFailure("sendSSLPost", phase, e);
         }
         catch (SocketTimeoutException e)
         {
-            log.error("调用HttpUtils.sendSSLPost SocketTimeoutException, url=" + url + ",param=" + param, e);
+            logFailure("sendSSLPost", phase, e);
         }
         catch (IOException e)
         {
-            log.error("调用HttpUtils.sendSSLPost IOException, url=" + url + ",param=" + param, e);
+            logFailure("sendSSLPost", phase, e);
         }
         catch (Exception e)
         {
-            log.error("调用HttpsUtil.sendSSLPost Exception, url=" + url + ",param=" + param, e);
+            logFailure("sendSSLPost", phase, e);
         }
         return result.toString();
+    }
+
+    // 地址、正文和异常链都可能携带凭据，只记录固定的操作和阶段及异常类型。
+    private static void logFailure(String operation, String phase, Exception error)
+    {
+        log.error("{} {}失败，异常类型为 {}", operation, phase, error.getClass().getSimpleName());
     }
 
     private static class TrustAnyTrustManager implements X509TrustManager

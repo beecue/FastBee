@@ -3,6 +3,7 @@ package com.fastbee.data.controller.media;
 import com.fastbee.common.annotation.RateLimiter;
 import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.enums.LimitType;
+import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.sip.domain.SipDeviceChannel;
 import com.fastbee.sip.mapper.SipDeviceChannelMapper;
@@ -39,7 +40,7 @@ public class PlayerController {
         requireChannelAccess(deviceId, channelId);
         Stream stream = playService.play(deviceId, channelId, false);
         return stream == null || stream.getHttps_fmp4() == null
-                ? AjaxResult.error("视频流暂不可用")
+                ? AjaxResult.error(MessageUtils.message("sip.player.stream.unavailable"))
                 : AjaxResult.success("success!", stream.getHttps_fmp4());
     }
 
@@ -49,7 +50,7 @@ public class PlayerController {
     public AjaxResult play(@PathVariable String deviceId, @PathVariable String channelId) {
         requireChannelAccess(deviceId, channelId);
         Stream stream = playService.play(deviceId, channelId, false);
-        return stream == null ? AjaxResult.error("视频流暂不可用") : AjaxResult.success("success!", stream);
+        return stream == null ? AjaxResult.error(MessageUtils.message("sip.player.stream.unavailable")) : AjaxResult.success("success!", stream);
     }
 
     @Operation(summary = "停止推流")
