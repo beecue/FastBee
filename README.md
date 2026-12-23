@@ -1,6 +1,12 @@
 
 [English](./README.en.md) | 简体中文
 
+**Evaluating FastBee for an IoT project?** Start with one gateway and one sensor.
+
+[English overview](./README.en.md) · [Docker setup](https://www.fastbee.cn/doc/en/open/v2/install/docker.html) · [Connect an MQTT device](https://www.fastbee.cn/doc/en/open/v2/quickstart/mqtt.html) · [Compare editions](https://www.fastbee.cn/doc/en/sponsor/)
+
+For a project quote, email [fastbee117@gmail.com](mailto:fastbee117@gmail.com?subject=FastBee%20GitHub%20README) with your device model, protocol, estimated device count and deployment target.
+
 
 FastBee 是一款面向中小企业与个人开发者的**轻量**、**易用**、**全栈**开源物联网平台。
 
