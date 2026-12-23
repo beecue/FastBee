@@ -4,7 +4,7 @@ English | [简体中文](./README.md)
 
 ---
 
-#### Disclaimer and Notice: This project is for personal learning and use only. Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
+#### Disclaimer and Notice: FastBee Community Edition is available under the [Apache License 2.0](./LICENSE), which permits commercial use subject to its terms. Professional and Cluster editions require separate [commercial licenses](https://www.fastbee.cn/doc/en/sponsor/). Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
 
 <br /><br />
 
@@ -17,6 +17,14 @@ FastBee is a **lightweight**, **easy-to-use**, and **full-stack** open-source Io
 FastBee integrates device management, data monitoring, and multi-end applications. It supports [one-click containerized deployment](https://fastbee.cn/doc/install/docker.html) and is suitable for smart home, smart office, smart community, agricultural monitoring, water conservancy monitoring, industrial control, and many other scenarios. The platform is built on Spring Boot, and **comes with a built-in MQTT server, so no extra EMQX or other MQTT server is required**. The frontend uses Vue + ElementUI. The mobile side supports WeChat Mini Program, Android, iOS, and H5. Device-side access is compatible with common hardware such as ESP32, ESP8266, Raspberry Pi, and AirM2M.
 
 ---
+
+#### Which edition should I evaluate?
+
+- **My gateway already sends MQTT.** Try [Community Edition with Docker](https://www.fastbee.cn/doc/en/open/v2/install/docker.html). Follow the [MQTT guide](https://www.fastbee.cn/doc/en/open/v2/quickstart/mqtt.html) and check one sensor reading against the original device value.
+- **I need the platform to handle Modbus or manage separate customer tenants.** Review the [Professional Edition feature table](https://www.fastbee.cn/doc/en/sponsor/) and check your device model before committing to a rollout.
+- **I’m moving from ThingsBoard.** Use the [migration checklist](https://www.fastbee.cn/doc/en/blog/thingsboard-alternative-fastbee.html) to scope a pilot and a rollback plan.
+
+For a quote, email [fastbee117@gmail.com](mailto:fastbee117@gmail.com?subject=FastBee%20GitHub%20English). Include your gateway model, protocol, device count, number of sites and preferred hosting environment. Please omit credentials and customer data.
 
 ### 2. System Features
 
@@ -87,7 +95,7 @@ FastBee integrates device management, data monitoring, and multi-end application
 
 1. **Commercial License**: The open-source edition is licensed under Apache-2.0. Commercial use is permitted.
 2. **Online Demo**: [Commercial version demo](https://iot.fastbee.cn/) (open-source version currently supports MQTT protocol only).
-3. **Documentation**: [https://fastbee.cn/doc/](https://fastbee.cn/doc/)
+3. **Documentation**: [English documentation](https://www.fastbee.cn/doc/en/)
 4. **QQ Groups**: 720136372, 946029159, 1073236354
 
 ---
