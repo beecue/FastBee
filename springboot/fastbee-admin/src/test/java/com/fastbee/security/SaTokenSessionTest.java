@@ -16,6 +16,7 @@ import com.fastbee.iot.mapper.DeviceMapper;
 import com.fastbee.iot.mapper.DeviceUserMapper;
 import com.fastbee.mqtt.acl.MqttAccessControl;
 import com.fastbee.mqtt.auth.AuthService;
+import com.fastbee.system.mapper.SysUserMapper;
 import com.fastbee.system.service.ISysUserService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
@@ -33,6 +34,30 @@ public class SaTokenSessionTest {
     private ISysUserService users;
     private TokenService tokens;
     private SysUser current;
+    @Test public void bootstrapRequiresMatchingRevision() {
+        for (String phase : Arrays.asList("N", "P", "R", "C", "n", "?", null)) {
+            for (Integer revision : Arrays.asList(null, 0, 1, 2, 3)) {
+                boolean expected = Set.of("N:null", "P:null", "R:1", "R:2", "C:1").contains(phase + ":" + revision);
+                assertEquals(expected, new SysUserMapper.BootstrapState(phase, revision).valid());
+            }
+        }
+    }
+
+    @Test public void sipDeliveryRequiresMatchingDestinationPhaseAndTicket() {
+        String ticket = UUID.randomUUID().toString();
+        for (String store : Arrays.asList("taos", "influx", "iotdb", "mysql", "TAOS", "taos ", null)) {
+            boolean external = store != null && Set.of("taos", "influx", "iotdb").contains(store);
+            for (String phase : Arrays.asList("P", "I", "D", "?", null)) {
+                assertEquals(external && "P".equals(phase), DeviceMapper.validSipDelivery(store, phase, null));
+                assertEquals(external && ("I".equals(phase) || "D".equals(phase)),
+                        DeviceMapper.validSipDelivery(store, phase, ticket));
+                for (String invalid : List.of("", ticket.substring(1), ticket + "0", "测".repeat(36))) {
+                    assertFalse(DeviceMapper.validSipDelivery(store, phase, invalid));
+                }
+            }
+        }
+    }
+
     @Before public void setup() throws Exception {
         messages=new TestMessages();
         TestSaToken.start(); RequestContextHolder.resetRequestAttributes();
@@ -41,6 +66,7 @@ public class SaTokenSessionTest {
         SysPermissionService permissions = mock(SysPermissionService.class);
         when(permissions.getMenuPermission(any())).thenReturn(Set.of("iot:device:list"));
         tokens = new TokenService();
+        TestSaToken.useOrdinaryAccount(tokens);
         ReflectionTestUtils.setField(tokens,"userService",users);
         ReflectionTestUtils.setField(tokens,"permissionService",permissions);
         ReflectionTestUtils.setField(tokens,"expireTime",30);

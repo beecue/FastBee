@@ -32,7 +32,7 @@ FastBee integrates device management, data monitoring, and multi-end application
 | Multi Data Sources | Supports relational databases such as MySQL, PostgreSQL, and MSSQL |
 | Time-Series Databases | Supports TDengine, ioTDB, influxDB, and more |
 | Hardware SDK | Provides SDKs and access examples for ESP-IDF, Arduino, Raspberry Pi, AirM2M, and other common hardware platforms |
-| Multi-End Application Support | Provides Web console (Vue + ElementUI), WeChat Mini Program, Android/iOS App, and H5 interfaces |
+| Clients | The existing Web entry, mobile apps, mini program and H5 remain in place. The 3.0.0 console awaits release approval. |
 | One-Click Deployment | Docker containerized deployment is recommended for [quick setup](https://fastbee.cn/doc/install/docker.html) |
 
 [![](https://gitee.com/beecue/fastbee-sdk/raw/master/Arduino/FastBeeEsp32/device.png)](https://gitee.com/beecue/FastBee-Arduino)
@@ -54,14 +54,32 @@ FastBee integrates device management, data monitoring, and multi-end application
 
 ### 4. Tech Stack
 ##### Backend
-- Technologies: Spring Boot, MyBatis, Spring Security, JWT, MySQL, Redis, TDengine, Netty, etc.
+- The 3.0.0 backend targets Java 21, Spring Boot, Sa-Token and MyBatis. Verify each database product and version separately.
 - Development tool: IDEA
-- Source directory: under `spring-boot` folder
+- Build `fastbee-admin.jar` from `springboot`. Verify the Java 21 runtime and the package. Treat the bundled archive and image as examples.
+
+##### Candidate launch scripts for 3.0.0
+
+- Put [fastbee.sh](springboot/fastbee.sh) or [fastbee.bat](springboot/fastbee.bat) beside the verified `fastbee-admin.jar` in a private, writable local directory. Set `JAVA_HOME` to an absolute Java 21 installation with a `release` file. Use a dedicated account with visibility into all candidate Java processes. Restrict write access to trusted operators. Avoid directory aliases, argument files, manual launches and other supervisors for the same package.
+- On Linux, verify that the deployed copy uses UTF-8 without a BOM, LF and `/bin/sh`. Python 3.9+, readable `/proc` and kernel and runtime support for pidfd are required. Example invocation is `sh "/opt/FastBee Service/fastbee.sh" status`. Stop sends TERM only through the verified process handle.
+- On Windows, use a local drive and Windows PowerShell 5.1 with CIM and local Add-Type compilation enabled. Run `"D:\FastBee Service\fastbee.bat" status` or omit the argument for the menu. The release script uses `javaw.exe`. Stop forcibly terminates the single verified process. Drain traffic and confirm that interruption is safe first. For development, keep the parent `fastbee.bat` and run [bin/run.bat](springboot/bin/run.bat) from the source tree. It runs only `springboot/fastbee-admin/target/fastbee-admin.jar` in the foreground with `java.exe` and returns its exit code.
+- Release commands are `start`, `status`, `stop` and `restart`. Stop waits up to 30 seconds. Restart requires a confirmed exit. Status, stop and restart return 3 for an absent instance. Invalid input, duplicate starts, lock conflicts, uncertain ownership and failures return nonzero. A launch request is followed by a process check. A successful return of 0 still requires a separate readiness check. The scripts use `.fastbee-admin.lock` and `.fastbee-admin.state.json` for exclusion and ownership. After a crash, a legacy launch or a missing or inconsistent record, preserve the evidence and verify the process, package path and start details. Archive stale records manually only after confirming there is no live instance. Never bypass the lock or kill by name.
 
 ##### Web
-- Technologies: ES6, Vue, Vuex, Vue-router, Vue-cli, Axios, Element-ui, Echart, etc.
+- The 3.0.0 candidate uses Vue 3, TypeScript and Vite. Keep `vue` as the existing Web entry until an approved cutover.
 - Development tool: Visual Studio Code
-- Source directory: under `vue` folder
+- Build `vue3` from its lockfile. Verify `dist`, main and H5 deep links, API and MQTT. Publish one main entry only.
+
+##### Database preparation for 3.0.0
+
+**Keep live installations, upgrades and completed-state checks on hold.** The previous upgrade file included two placement clauses in the column defaults for `sys_user`. It could stop after applying A01. The candidate uses physical column order. If the previous file may have run, isolate the database and stop writes. Preserve the first error, objects, key values, permissions, delivery states, execution history and backups. Identify committed DDL and the recovery point. Restore a consistent backup on the same version and reconcile by key. Never rerun blindly, declare a partial run complete or rely on transaction rollback for DDL.
+
+- **Server and privileges.** The same application and two entry files target official MySQL 5.7.35 and 8.0.16, the minimum for the 8.0 series. Live acceptance is pending separately on both exact versions. Check the Community or Enterprise product identity, actual server and client versions, and Connector/J 8.0.33. Verify InnoDB strict mode, dynamic row format, page size of at least 16 KiB, space for table rebuilds, an utf8mb4 connection and the required SQL modes. Use an approved account with full metadata visibility and privileges for routine creation, execution and removal, temporary tables, table creation and alteration, indexes, references and the required reads and writes. Suspend traffic and scheduling and rehearse recovery first.
+- **Write checks.** MySQL 5.7.35 uses extra STORED generated columns that raise a JSON error for invalid combinations. MySQL 8.0.16 enforces CHECK constraints. Temporary tables must reject invalid inserts and updates before business writes. The initial password phase and revision must agree. External delivery is restricted to the selected destination. P requires a null ticket and I and D require 36 characters. Name columns explicitly and omit generated columns. Verify definitions and rejected direct writes after both installation and upgrade. Keep first-change access and external delivery on hold, never retry an unknown outcome and leave unconfigured tasks paused.
+- **Container example.** Set `FASTBEE_MYSQL_VERSION` explicitly for the [Compose example](docker/data/docker-compose.yml). Use `5.7.35` and `8.0.16` for the two separate checks. Image tags alone cannot establish the running version or compatibility. Prepare an independent fresh volume and an empty initialization directory per version. Never attach an old volume to a different image or mix legacy dumps and new files. Verify the configuration, mounts and empty schema first. Supply the session variables and run the appropriate entry from a dedicated authorized connection.
+- **Fresh installation** requires a dedicated new empty volume and an empty database. Use only `springboot/sql/3.0.0/fastbee_3.0.0.sql`. Check the mount from `/var/data/mysql/initdb` to `/docker-entrypoint-initdb.d`. Exclude the legacy dumps `docker/data/mysql/initdb/fastbee.sql` and `springboot/sql/fastbee.sql` and all other initialization files.
+- **Existing 2.1 data** requires a separate review of the incremental script `springboot/sql/3.0.0/fastbee_2.1_update_3.0.0.sql`. First confirm the release tag or maintenance baseline, migration history, a restorable backup and exclusive access with writes suspended. Never run the fresh installation script. After an interruption, reconcile the actual state before any retry. Roll back matching applications and data together. Sign in again after the upgrade.
+- **Before execution**, check all prerequisites in the script header. Use a client that supports `DELIMITER` and stops on error. Explicitly supply `@fb_schema`, `@fb_review` and `@fb_store` in the same exclusive session. External storage also requires `@fb_outbox`. For a fresh installation, specify `@fb_captcha` and `@fb_registration`. For upgrades, verify and supply `@fb_origin`, `@fb_stage` and `@fb_dependencies` and set `group_concat_max_len` to at least 16384. Mounting the script alone cannot supply these inputs.
 
 ##### Mobile (WeChat Mini Program / Android / iOS / H5)
 - Technologies: uniapp, [uView](https://www.uviewui.com/), [uChart](https://www.ucharts.cn/)

@@ -132,6 +132,7 @@ public class R40ProfileUpdateTest {
         ReflectionTestUtils.setField(tokens, "permissionService", permissions);
         ReflectionTestUtils.setField(tokens, "userService", service);
         var controller = new SysProfileController();
+        TestSaToken.useOrdinaryAccount(tokens, controller);
         ReflectionTestUtils.setField(controller, "userService", service);
         ReflectionTestUtils.setField(controller, "tokenService", tokens);
         ReflectionTestUtils.setField(controller, "iUserSocialProfileService", mock(IUserSocialProfileService.class));

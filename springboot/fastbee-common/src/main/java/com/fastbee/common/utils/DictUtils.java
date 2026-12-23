@@ -10,7 +10,6 @@ import java.util.Collection;
 import java.util.List;
 
 import static com.fastbee.common.constant.Constants.EN_US;
-import static com.fastbee.common.constant.Constants.ZH_CN;
 
 /**
  * 字典工具类
@@ -23,6 +22,23 @@ public class DictUtils
      * 分隔符
      */
     public static final String SEPARATOR = ",";
+
+    /** 仅在译文仍对应当前原文时展示英文。中文和其他语言保留主表原值。 */
+    public static String displayLabel(String original, String source, String english, String language) {
+        if (EN_US.equals(language) && readable(original) && original.equals(source) && readable(english)) {
+            return english;
+        }
+        return original;
+    }
+
+    private static boolean readable(String value) {
+        return value != null && value.codePoints().anyMatch(c ->
+                !Character.isWhitespace(c) && !Character.isSpaceChar(c) && c != 0x200B && c != 0xFEFF);
+    }
+
+    public static String displayLabel(SysDictData row, String language) {
+        return displayLabel(row.getDictLabel(), row.getDictLabel_zh_CN(), row.getDictLabel_en_US(), language);
+    }
 
     /**
      * 设置字典缓存
@@ -109,7 +125,7 @@ public class DictUtils
                 {
                     if (value.equals(dict.getDictValue()))
                     {
-                        propertyString.append(dict.getDictLabel()).append(separator);
+                        propertyString.append(displayLabel(dict, language)).append(separator);
                         break;
                     }
                 }
@@ -121,13 +137,7 @@ public class DictUtils
             {
                 if (dictValue.equals(dict.getDictValue()))
                 {
-                    if (ZH_CN.equals(language)) {
-                        return dict.getDictLabel_zh_CN();
-                    } else if (EN_US.equals(language)) {
-                        return dict.getDictLabel_en_US();
-                    } else {
-                        return dict.getDictLabel();
-                    }
+                    return displayLabel(dict, language);
                 }
             }
         }

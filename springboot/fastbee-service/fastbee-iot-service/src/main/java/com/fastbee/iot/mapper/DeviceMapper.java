@@ -20,6 +20,36 @@ import java.util.Set;
 @Repository
 public interface DeviceMapper
 {
+    /** 只读取判断归属所需的列，不依赖 SIP 运行时模块。 */
+    record SipBinding(Long id, String deviceSipId, String channelSipId, Long productId,
+                      Long tenantId, Long userId, String delFlag) {}
+
+    List<SipBinding> lockSipBindings(@Param("serial") String serial);
+
+    com.fastbee.iot.domain.Product lockBindingProduct(@Param("id") Long id);
+
+    Device lockDeviceForEdit(@Param("id") Long id);
+
+    Device lockSipRegistration(@Param("id") Long id);
+
+    /** P 尚未领取，I 和 D 必须保留同一次领取的 ASCII 票据。 */
+    static boolean validSipDelivery(String store, String phase, String ticket) {
+        if (!"taos".equals(store) && !"iotdb".equals(store) && !"influx".equals(store)) return false;
+        if ("P".equals(phase)) return ticket == null;
+        return ("I".equals(phase) || "D".equals(phase)) && ticket != null && ticket.length() == 36
+                && ticket.chars().allMatch(ch -> ch <= 127);
+    }
+
+    int queueSipOnline(@Param("store") String store, @Param("event") com.fastbee.iot.domain.EventLog event);
+
+    List<com.fastbee.iot.domain.DeviceLog> pendingSipOnline(@Param("store") String store, @Param("deviceId") Long deviceId);
+
+    int claimSipOnline(@Param("store") String store, @Param("id") Long id, @Param("ticket") String ticket);
+
+    int acknowledgeSipOnline(@Param("store") String store, @Param("id") Long id, @Param("ticket") String ticket);
+
+    int markSipOnline(@Param("before") Device before, @Param("ip") String ip);
+
     /** 先查当前可见设备，历史编号只在日志表过滤。 */
     List<Long> selectVisibleLogDeviceIds(@Param("viewerId") Long viewerId, @Param("deviceId") Long deviceId);
 

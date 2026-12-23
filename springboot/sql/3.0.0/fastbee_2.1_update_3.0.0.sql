@@ -1,0 +1,1467 @@
+-- FastBee 3.0.0  存量增量，禁止对空库或不明来源执行。
+-- 本文件供独立审查，未获准联库。仅用支持 DELIMITER 且遇错即停的客户端，禁止 --force。
+-- 使用全新独占连接和完整元数据可见性，选定专用业务库，使用 utf8mb4，禁用业务写入和调度。
+-- 候选目标为官方 MySQL 5.7.35、8.0.16（8.0 系列最低版本）。实库验收前继续暂停。
+-- 需完整元数据可见性、例程、临时表、ALTER 和所涉表的读写权限。确认 InnoDB 动态行格式和足够空间。
+-- 5.7 使用额外的 STORED 生成列拒绝非法值，业务 INSERT 须显式列名。8.0 使用强制 CHECK。
+-- 原版本若已执行或中断，先核对实际写入、已建对象及一致恢复点，禁止直接重跑或伪报完成。
+-- 事先确认补丁、存储、字符集、排序规则、行格式、约束、SQL 模式、备份及配套恢复演练。
+-- 在同一连接显式提供 @fb_schema（目标库全名）、@fb_review = 'EXCLUSIVE_BACKUP_VERIFIED'、
+-- @fb_store（mysql、taos、iotdb 或 influx）。外置只建 X01，另须 @fb_outbox = 'SCHEMA_ONLY'。
+-- @fb_origin 只接受 tag63（v2.1.0 / 984a5e63）或 maint70（维护版 / e31e6e0a）。
+-- @fb_stage 只接受 base（完整原态）或 complete（有完成流水且已逐值核对，只读复查业务表）。
+-- @fb_dependencies = 'VERIFIED' 表示已核重号、主键、授权、偏好、配置、任务、视图、写入方及历史归属。
+-- 核清 D10 历史记录、D12/D13 引用和 T01 租户须另有逐键证据，严禁以默认值或当前设备推算。
+-- 执行前按同一快照保留全量键值、备份、预期新增集合及校验记录，隔离期间确保临时空间充足。
+-- 部分完成、未销项中断、跨库依赖或历史孤立引用未处理时停。禁止改填 complete 续跑。
+-- 本脚本需要例程和临时表权限。先检查同名例程不存在，建例程会隐式提交，不得夹带其他事务。
+-- DDL 不可依靠 ROLLBACK 撤回。失败立即停、保留原错和各段状态、断开独占连接并核对落库差集。
+-- 遗留例程先核归属，禁止直接覆盖或续跑。按配套恢复点恢复并复核原值和权限后另审。
+-- 禁止由脚本成功推导可上线。外置投递冻结，未知结果不得重投，缺任务定义时暂停相关功能。
+
+DELIMITER $$
+
+-- 只接受已识别的官方产品和补丁。先核对元数据能力，再解析对应版本的动态语句。
+CREATE PROCEDURE fb300_server()
+SQL SECURITY INVOKER
+BEGIN
+    DECLARE v_visible INT;
+    DECLARE v_enforced INT;
+    DECLARE v_clause INT;
+    IF BINARY @@version_comment NOT IN ('MySQL Community Server (GPL)', 'MySQL Enterprise Server - Commercial') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unverified MySQL product';
+    END IF;
+    IF VERSION() NOT REGEXP '^(5[.]7[.]35|8[.]0[.](1[6-9]|[2-9][0-9]|[1-9][0-9]{2,}))(-commercial)?(-log)?$'
+       OR LOWER(CONCAT(VERSION(), ' ', @@version_comment)) REGEXP 'mariadb|percona|tidb|aurora'
+       OR @@innodb_strict_mode <> 1 OR @@innodb_page_size < 16384
+       OR @@innodb_default_row_format <> 'dynamic'
+       OR FIND_IN_SET('PAD_CHAR_TO_FULL_LENGTH', @@sql_mode) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unsupported server, SQL mode or InnoDB settings';
+    END IF;
+    SELECT COUNT(*) INTO v_visible FROM information_schema.columns
+     WHERE table_schema = 'information_schema' AND table_name = 'STATISTICS' AND column_name = 'IS_VISIBLE';
+    SELECT COUNT(*) INTO v_enforced FROM information_schema.columns
+     WHERE table_schema = 'information_schema' AND table_name = 'TABLE_CONSTRAINTS' AND column_name = 'ENFORCED';
+    SELECT COUNT(*) INTO v_clause FROM information_schema.columns
+     WHERE table_schema = 'information_schema' AND table_name = 'CHECK_CONSTRAINTS' AND column_name = 'CHECK_CLAUSE';
+    IF v_visible <> (VERSION() LIKE '8.0.%') OR v_enforced <> v_visible OR v_clause <> v_visible
+       OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'information_schema'
+              AND table_name = 'COLUMNS' AND column_name = 'GENERATION_EXPRESSION') <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected constraint metadata';
+    END IF;
+END$$
+
+-- 仅拼装下列固定片段，不拼接会话传入的数据库名、目标名或 SQL。
+-- 模式 probe 只操作临时表。install 在独占写入期间添加保护。verify 只核对完整定义。
+CREATE PROCEDURE fb300_guards(IN p_mode VARCHAR(8), IN p_done BOOLEAN, IN p_ext BOOLEAN)
+SQL SECURITY INVOKER
+BEGIN
+    DECLARE v57 BOOLEAN DEFAULT FALSE;
+    DECLARE v_i INT DEFAULT 1;
+    DECLARE v_table VARCHAR(40);
+    DECLARE v_name VARCHAR(40);
+    DECLARE v_test VARCHAR(512);
+    DECLARE v_expr VARCHAR(640);
+    DECLARE v_part VARCHAR(800);
+    DECLARE v_bad INT DEFAULT 0;
+    DECLARE v_match INT;
+    SET v57 = VERSION() LIKE '5.7.%';
+    IF p_mode NOT IN ('probe','install','verify') OR p_mode IS NULL OR p_done IS NULL OR p_ext IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: invalid guard mode';
+    END IF;
+
+    IF p_mode = 'probe' THEN
+        CREATE TEMPORARY TABLE fb300_probe (
+            bootstrap_phase CHAR(1) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            bootstrap_revision TINYINT UNSIGNED NULL,
+            destination VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            phase CHAR(1) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+            ticket VARCHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL
+        ) ENGINE = InnoDB;
+    ELSEIF p_mode = 'verify' THEN
+        IF (SELECT COUNT(*) FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND generation_expression <> '') <>
+             IF(v57 AND p_done, 1 + 2 * p_ext, 0)
+           OR (SELECT COUNT(*) FROM information_schema.table_constraints
+             WHERE constraint_schema = DATABASE() AND constraint_type = 'CHECK') <>
+             IF(NOT v57 AND p_done, 1 + 2 * p_ext, 0)
+           OR EXISTS (SELECT 1 FROM information_schema.triggers WHERE trigger_schema = DATABASE()) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: missing or unexpected guards';
+        END IF;
+    END IF;
+
+    WHILE p_done AND v_i <= 1 + 2 * p_ext DO
+        -- FIELD 对空值返回 0。修订号范围 0..255，票据最长 36，256 和 37 专指 NULL。
+        -- N/P 为空，R 为 1 或 2，C 为 1。使用 ASCII 码避免大小写或排序规则折叠。
+        IF v_i = 1 THEN
+            SET v_table = 'sys_user';
+            SET v_name = IF(v57, 'fb_bootstrap_valid', 'ck_sys_user_bootstrap');
+            SET v_test = 'if(field(ascii(bootstrap_phase),78,80),field(ifnull(bootstrap_revision,256),256),if(field(ascii(bootstrap_phase),82),field(bootstrap_revision,1,2),if(field(ascii(bootstrap_phase),67),field(bootstrap_revision,1),0)))';
+        ELSEIF v_i = 2 THEN
+            SET v_table = 'iot_sip_online_outbox';
+            SET v_name = IF(v57, 'fb_destination_valid', 'ck_sip_destination');
+            -- ascii_bin 比较会忽略尾部空格。先核实 VARCHAR 的字节数，再按大小写敏感的列规则比较内容。
+            SET v_test = CASE BINARY @fb_store
+                WHEN 'taos' THEN 'if(field(length(destination),4),field(destination,char(116,97,111,115)),0)'
+                WHEN 'iotdb' THEN 'if(field(length(destination),5),field(destination,char(105,111,116,100,98)),0)'
+                WHEN 'influx' THEN 'if(field(length(destination),6),field(destination,char(105,110,102,108,117,120)),0)'
+                ELSE NULL END;
+            IF v_test IS NULL THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'X01: invalid destination';
+            END IF;
+        ELSE
+            SET v_name = IF(v57, 'fb_delivery_valid', 'ck_sip_delivery');
+            -- P 无票据，I 和 D 的票据必须为 36 个字符。
+            SET v_test = 'if(field(ascii(phase),80),field(ifnull(char_length(ticket),37),37),if(field(ascii(phase),73,68),field(char_length(ticket),36),0))';
+        END IF;
+
+        IF v57 THEN
+            -- 5.7 不依赖被忽略的 CHECK。合法行计算空数组长度，非法行触发 JSON 文档错误。
+            SET v_expr = CONCAT('json_length(if(', v_test, ',_ascii''[]'',_ascii''!''))');
+            SET v_part = CONCAT(' ADD COLUMN ', v_name, ' TINYINT GENERATED ALWAYS AS (', v_expr, ') STORED');
+        ELSE
+            SET v_expr = CONCAT(v_test, '>0');
+            SET v_part = CONCAT(' ADD CONSTRAINT ', IF(p_mode = 'probe', CONCAT('fb300_test_',v_i),v_name), ' CHECK (', v_expr, ') ENFORCED');
+        END IF;
+
+        IF p_mode IN ('probe','install') THEN
+            SET @fb_guard_sql = CONCAT('ALTER TABLE ', IF(p_mode = 'probe','fb300_probe',v_table), v_part);
+            PREPARE fb300_guard_stmt FROM @fb_guard_sql;
+            EXECUTE fb300_guard_stmt;
+            DEALLOCATE PREPARE fb300_guard_stmt;
+            SET @fb_guard_sql = NULL;
+        ELSEIF p_mode = 'verify' THEN
+            IF v57 THEN
+                SELECT COUNT(*) INTO v_match FROM information_schema.columns
+                 WHERE table_schema = DATABASE() AND BINARY table_name = BINARY v_table
+                   AND BINARY column_name = BINARY v_name AND data_type = 'tinyint'
+                   AND extra = 'STORED GENERATED' AND is_nullable = 'YES' AND column_default IS NULL
+                   AND ordinal_position = ELT(v_i,22,13,14)
+                   AND BINARY LOWER(REPLACE(REPLACE(generation_expression,'`',''),' ','')) = BINARY v_expr;
+            ELSE
+                -- 5.7 无 ENFORCED 或 CHECK_CONSTRAINTS。仅 8.0 在运行时解析这段元数据查询。
+                SET @fb_guard_table = v_table, @fb_guard_name = v_name, @fb_guard_expr = v_expr, @fb_matches = NULL;
+                SET @fb_guard_sql = CONCAT(
+                    'SELECT COUNT(*) INTO @fb_matches ',
+                    'FROM information_schema.table_constraints t ',
+                    'JOIN information_schema.check_constraints c ',
+                    'ON c.constraint_schema = t.constraint_schema AND c.constraint_name = t.constraint_name ',
+                    'WHERE t.constraint_schema = DATABASE() AND BINARY t.table_name = BINARY @fb_guard_table ',
+                    'AND BINARY t.constraint_name = BINARY @fb_guard_name AND t.constraint_type = ''CHECK'' ',
+                    'AND t.enforced = ''YES'' ',
+                    'AND BINARY LOWER(REPLACE(REPLACE(c.check_clause,''`'',''''),'' '','''')) ',
+                    'IN (BINARY @fb_guard_expr, BINARY CONCAT(''('',@fb_guard_expr,'')'')) ');
+                PREPARE fb300_guard_stmt FROM @fb_guard_sql;
+                EXECUTE fb300_guard_stmt;
+                DEALLOCATE PREPARE fb300_guard_stmt;
+                SET v_match = @fb_matches;
+                SET @fb_guard_sql = NULL, @fb_guard_table = NULL, @fb_guard_name = NULL, @fb_guard_expr = NULL, @fb_matches = NULL;
+            END IF;
+            IF NOT (v_match <=> 1) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: guard definition, position or enforcement mismatch';
+            END IF;
+        END IF;
+        SET v_i = v_i + 1;
+    END WHILE;
+
+    IF p_mode = 'probe' THEN
+        -- 在任何业务写入前实测本连接是否拒绝非法新增和更新。只捕获所选版本的预期错误。
+        INSERT INTO fb300_probe (bootstrap_phase, destination, phase) VALUES ('N', @fb_store, 'P');
+        BEGIN
+            DECLARE CONTINUE HANDLER FOR 3141 SET v_bad = v_bad + IF(v57,1,0);
+            DECLARE CONTINUE HANDLER FOR 3819 SET v_bad = v_bad + IF(v57,0,1);
+            INSERT INTO fb300_probe (bootstrap_phase, destination, phase) VALUES ('C', @fb_store, 'P');
+            UPDATE fb300_probe SET bootstrap_revision = 1;
+            IF p_ext THEN
+                INSERT INTO fb300_probe (bootstrap_phase, destination, phase) VALUES ('N', 'mysql', 'P');
+                UPDATE fb300_probe SET destination = 'mysql';
+                -- 合法值多一个空格时，INSERT 和 UPDATE 也必须各自失败。
+                INSERT INTO fb300_probe (bootstrap_phase, destination, phase) VALUES ('N', CONCAT(@fb_store, ' '), 'P');
+                UPDATE fb300_probe SET destination = CONCAT(@fb_store, ' ');
+                INSERT INTO fb300_probe (bootstrap_phase, destination, phase) VALUES ('N', @fb_store, 'I');
+                UPDATE fb300_probe SET phase = 'D';
+            END IF;
+        END;
+        IF v_bad <> 2 + 6 * p_ext OR (SELECT COUNT(*) FROM fb300_probe) <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected guard result count';
+        END IF;
+        -- 单独检查保留行，同一条语句只引用一次临时表。
+        IF NOT EXISTS (SELECT 1 FROM fb300_probe WHERE BINARY destination = BINARY @fb_store
+                       AND bootstrap_phase = 'N' AND bootstrap_revision IS NULL AND phase = 'P' AND ticket IS NULL) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: INSERT/UPDATE guards not effective';
+        END IF;
+        DROP TEMPORARY TABLE fb300_probe;
+    END IF;
+END$$
+
+-- 本连接须预先设置 group_concat_max_len 至少 16384，供结构比对使用。
+
+-- 精确来源检查。分支位依次为标签、完成、外置。0 表示否，1 表示是。
+-- 列按物理序号连接，索引按二进制名称和位置连接，分隔符分别为 | 和分号。
+-- 归一 utf8mb3 别名、整数展示宽度和默认时间表达式。保留 tinyint(1)、ZEROFILL 和自增属性。
+-- 每一项都来自已核的开源定义，不含记录值。全量 SHOW CREATE、行格式和检查表达式仍须独立复核。
+CREATE PROCEDURE fb300_check_shape(IN p_tag BOOLEAN, IN p_done BOOLEAN, IN p_external BOOLEAN)
+SQL SECURITY INVOKER
+BEGIN
+    DECLARE v_branch CHAR(3) CHARACTER SET ascii COLLATE ascii_bin;
+    DECLARE v_ext BOOLEAN;
+    SET v_branch = CONCAT(p_tag, p_done, p_external);
+    SET v_ext = p_done AND p_external;
+    CREATE TEMPORARY TABLE fb_shape (
+        tbl VARCHAR(64), coll VARCHAR(64), col_sha CHAR(64), idx_sha CHAR(64), branches VARCHAR(31)
+    ) ENGINE = InnoDB CHARACTER SET ascii COLLATE ascii_bin;
+    INSERT INTO fb_shape (tbl, coll, col_sha, idx_sha, branches) VALUES
+    ('app_language', 'utf8_unicode_ci', 'c23a0ef4c0fe35c7267cb6210f35f14468b59d543995f1eecf54f56888c18abb', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('app_preferences', 'utf8_unicode_ci', 'd12e8af5e06c656098d7fbe9470ab0db22c1d2b87f80625cf2e4baa5ababeb72', 'b072b5b0a8eb0fa3d3d5ee46863b1a67a5742eb6bb16b5325801339b22175db7', '000,001,010,011,110,111'),
+    ('gen_table', 'utf8mb4_general_ci', '256965088da4aeef2b16779b3cdf2740fedd5b4dcfc46dd0040c60eea48232a6', 'a5e12f6fea0f5cea9cc875aa92c0eab2fadb920f1d34cf8fbb0a8436c225db8b', '000,001,010,011,110,111'),
+    ('gen_table', 'utf8mb4_general_ci', '389fba98a35ea178b38dd2ecca05c7c789d41985c7c1903decc04ee00175a83b', 'a5e12f6fea0f5cea9cc875aa92c0eab2fadb920f1d34cf8fbb0a8436c225db8b', '100,101'),
+    ('gen_table_column', 'utf8mb4_general_ci', '64de340a43c1c16a106df0a018bdfa4b3a774fc1b0d9c29b2224d8cf13ec854a', '410d5f3ee471265fa56f30d13c06b1de4005c2dd6abab81e24f73264684d48d8', '000,001,010,011,100,101,110,111'),
+    ('iot_category', 'utf8_general_ci', 'c55f888568ecb11adcb21a1375a39c7e195979dda64fac857417fc7e89b7d276', '9b156b3eefd784e7b280ac36a0f4415fc334a217a4a5581ae91dc414a4aed9a6', '000,001,010,011,100,101,110,111'),
+    ('iot_device', 'utf8_general_ci', '7d551e170f571a1f33258dd55744b11c5e7c13d2bba12d0ee60226edd0c68bf9', '30b9714594691cc8d7e5963a6bd7d00c26e78c292ce19b9d37a76007441ed316', '000,001,010,011,100,101,110,111'),
+    ('iot_device_group', 'utf8_general_ci', 'c0132b76cba27e2e72bc6390d38c4687c511288b82443e03953ea9e14d0b520c', '3cde877db29526d51e3b69713ff3ab6cb45e8c5fe922d8a57a8c33a3eece9e3c', '000,001,010,011,100,101,110,111'),
+    ('iot_device_job', 'utf8mb4_general_ci', '17594aa25300ee1525016a8653a58b4b723dc49d1e1288a0dc5367192e962c63', 'a40f2622ba60a4e0c70edb556b2160ed867f9a5c0ff63bb5ae4da2a2fde6ffe5', '000,001,010,011,100,101,110,111'),
+    ('iot_device_log', 'utf8_general_ci', '0c5da8d33703b5880427ac211059e3426cfa312d0ac6533ff7c66dc6ca76c18c', '16d4baff92b9107d512b90b31736b339a1db80117baf0a0e900141ad6d71bf52', '000,001,010,011,110,111'),
+    ('iot_device_log', 'utf8_general_ci', '48585c33b75b84faf9a2b4c90abfebe73b1149857b2ac45ab8657649da6f87d9', '16d4baff92b9107d512b90b31736b339a1db80117baf0a0e900141ad6d71bf52', '100,101'),
+    ('iot_device_template', 'utf8_unicode_ci', '77e4e7408d61c076699e3d7d32e3cb22c4c82317316c4796bc47385de454be76', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,100,101,110,111'),
+    ('iot_device_user', 'utf8_general_ci', '55ffbb3791bb5a352ace184b19bf59818a2f234c83bb274a0585dc33eae2d2c0', 'dd997228bdc9e4f3aea51e7c81e5f9dd9239edc1af1f6b9f133ba0d75a700ea8', '000,001,010,011,100,101,110,111'),
+    ('iot_event_log', 'utf8_general_ci', '0c5da8d33703b5880427ac211059e3426cfa312d0ac6533ff7c66dc6ca76c18c', 'da2daacfbea5e7b6cb1a269209c53076d5bff64f47bf6c6e3d149df3c014359f', '000,001,010,011,110,111'),
+    ('iot_event_log', 'utf8_general_ci', '48585c33b75b84faf9a2b4c90abfebe73b1149857b2ac45ab8657649da6f87d9', 'da2daacfbea5e7b6cb1a269209c53076d5bff64f47bf6c6e3d149df3c014359f', '100,101'),
+    ('iot_function_log', 'utf8_unicode_ci', '5cd76b94f9faa7da97a07d615687221be7f5ce2b5fdb9876138c1572ecc81b38', '461828ec6a09aedeaa7c5ec219b129baa279899c9151eff3ed455002519b4356', '000,001,010,011,100,101,110,111'),
+    ('iot_group', 'utf8_general_ci', 'd7ff3be9bc4d54644918c680d5f3e68b7df6846184657e23354159281a1d902e', '633f7506982674a9bf3fea8ee1fe9ba9b1d19a3a8cc531313276a1c92c0c66d9', '000,001,010,011,100,101,110,111'),
+    ('iot_product', 'utf8_general_ci', '4a4c06e3028e043b933a7b53e2bf5fb9a6ef05442ff873d6d3c4bccfd2e1ccb4', 'f05e5e8facf8284e85cb09fd284b090434550d56cbfe32df2827ff7b95860241', '000,001,010,011,100,101,110,111'),
+    ('iot_product_authorize', 'utf8mb4_general_ci', '75a6712fa1f65e88c0c6ff45d24830c564e902787bfbfa1f7487b5a7298f3b09', 'ed2db961d4c7725cde906b7caf7175a61f7638f56e6ad2c8603ee43798b0321c', '000,001,010,011,100,101,110,111'),
+    ('iot_protocol', 'utf8mb4_general_ci', '85ea70d44ee93663901ab29dd84e57c54abeb5f7e56566dd0ab87be048bba92f', '6ae2bed29012b20eda3428b32b58c720c4264f260dec6c6ca290c4f1928e664d', '000,001,010,011,100,101,110,111'),
+    ('iot_scene', 'utf8mb4_general_ci', '5b83506ab6bdbf1e15287a6dfa9ff7ab1e177d52bcf990be8d983f7167ad1f6d', 'e5ae93752199da88936180143c62a9e7e629fbe5f2abb0529226a7a265989503', '000,001,010,011,100,101,110,111'),
+    ('iot_scene_script', 'utf8_unicode_ci', '7a2cdaa1ff88709752c5d6856500dfd9671c2587b3f34889f6058ff2ab72fb91', '4576b30effb3c4efd4b01286be9eaee6d7aa0cc74053dd99ad29f438e796b1ec', '000,001,010,011,100,101,110,111'),
+    ('iot_script', 'utf8_general_ci', 'e6044ebf379b9656def518e93e1484f87d067bcc6dba381e533a2080ca18e961', '4576b30effb3c4efd4b01286be9eaee6d7aa0cc74053dd99ad29f438e796b1ec', '000,001,010,011,100,101,110,111'),
+    ('iot_sip_online_outbox', 'utf8_general_ci', '7c4b75d78573102b1f1dc12ef4b9fece69ab9b7028bc3e253c885c8633693f07', 'f5f74b47c2008fd7317d5ed89b24b4a899c722d2e2845a55ea93bcac793c36e5', '011,111'),
+    ('iot_social_platform', 'utf8mb4_general_ci', '90c9baec1df20ede721c0d2a70f5d7a1bd630350109ce2455a32a5566b4a3b8b', '3cd612e988a5849fa3d48c59aa03c990edb7d5c14939f0088db1050700803c8e', '000,001,010,011,100,101,110,111'),
+    ('iot_social_user', 'utf8mb4_general_ci', '61bb62a5f109ca02e72fcc54df7d982d672cd9045cdd199e7d3b2fa4e5056e48', '570ef27de491fb3e30716b225d1da63fdd1a89ec29afbdd8655a616ce22583db', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model', 'utf8_general_ci', 'cf667a078f44c262d917ee816ba0faa0feb2bf4b73f0aae1ac3a13ccdc14579c', '2d65c64d29067cc1d848785dc66f471eac7426481a91799e0152655ed232f787', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model_template', 'utf8_general_ci', '32a6a654cccc5fe01b990927fafcbd2d66aefb072be9093d16c4b87fcd9d7944', '99253b78f301cd1d2e334401b36fa0c7eea1514976be71b0c511ab47829a5976', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model_template_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('iot_things_model_translate', 'utf8_general_ci', 'a9acf3b353c3d05fbf22f7bfad27fce22e679f07a8c068ed890cdb112579f649', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('media_server', 'utf8_general_ci', 'c1e4f26c67b31a166bcdfbe39109b768300b7b6e07bb31ff9dc6cf34251d209b', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,100,101,110,111'),
+    ('news', 'utf8_general_ci', 'b0add2d13f160eafa05ce8575edfa73addab31255a3535147789c68ec8241d27', '59f1931509107a64e8467f881a02f7ad722fbff73e0adc733b67cdb98a1b720c', '000,001,010,011,100,101,110,111'),
+    ('news_category', 'utf8mb4_general_ci', '6b3abebf54709d59a563f6ac7cf7c4085ec70e5fa8c4a07b67788abb0e2373ed', 'b6f2485fab44e56f90362d3bb227177558b18998733ef51fa0ecad91b1a8bd0f', '000,001,010,011,100,101,110,111'),
+    ('oauth_access_token', 'utf8mb4_general_ci', '93fe237dfb4e47da6a40395a7a06105be8716c26dabf2050dd503de7fea69680', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_approvals', 'utf8mb4_general_ci', 'fc144c6e508a8c2521be8c035764fa6f4359cc76ecff6fe8c2b6b9fad36b8f56', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_client_details', 'utf8mb4_general_ci', '0e252003a1899687e2b6ea1641f3e118e7251fa689b6c8596087bf6eda5e897f', 'a0c3584f2f731341e531e15465438c1c1c60a495843d4bf70b015c7b9588f53b', '000,001,010,011,100,101,110,111'),
+    ('oauth_client_token', 'utf8mb4_general_ci', '5e47493275cad3cf6c1e68dd19f437839b46cf9cae4d2da795de39a4a447436b', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_code', 'utf8mb4_general_ci', '14e8bec09a0d6cee820af4c851464d16ac46dce313bc0a66706cc39240849874', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_refresh_token', 'utf8mb4_general_ci', '872f25bc365cd4f77dffcaf74ce8406c2f1dcce87c962114815d28b580c8b4fb', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('qrtz_blob_triggers', 'utf8mb4_general_ci', '6366bf5ed73be8cebd096489f25fc36ac575f00eeee73f5889cf3ed66a1d5f78', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_calendars', 'utf8mb4_general_ci', '78bd2b0dd023974e0e7baa682f39a9e37d3870e48385f6024337869b79a80f1f', '3fde8e04d975b255469dcd7e2861637030a2c02dfbce9f4be8bbb029a78eb998', '000,001,010,011,100,101,110,111'),
+    ('qrtz_cron_triggers', 'utf8mb4_general_ci', '6dc8a3e8087546da4701744d6b085dfe1bba859cc6f3c70cbc67a5b2c356a5a7', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_fired_triggers', 'utf8mb4_general_ci', 'c9d1e58c793eb87823dbbe32f22a596128ed256b1a17effe7df34a4bdde571ca', '6ee299945627c79d70e011dbcae937608c1cb0cc1732568f4ce0915254dc8bdc', '000,001,010,011,100,101,110,111'),
+    ('qrtz_job_details', 'utf8mb4_general_ci', 'fc19fc2f47ee509b0411d3bd3c59f2abc089455b244c01884d3353d1092e737d', 'c9933eb3bfbbc05d2511cbfe29cb001e4084c5859316f80dd2e1b94ad25c7b82', '000,001,010,011,100,101,110,111'),
+    ('qrtz_locks', 'utf8mb4_general_ci', 'af2afbfbb0a5dd7af72d4ca668b7e5df3b49df110e5c56e6262819238d36704f', 'f7b391f4e43900a8fc53cf756bc29278c4c02577930adbde3826bbf4a3b7f444', '000,001,010,011,100,101,110,111'),
+    ('qrtz_paused_trigger_grps', 'utf8mb4_general_ci', '8a3a6498db8cbbddc002c24962547fe54b9312ad03b762864e6e0b60a50d637d', '5cf4f90e9a7ff184d9d488b25fa240e434f260f273f3909928c8cb84f14ddbbd', '000,001,010,011,100,101,110,111'),
+    ('qrtz_scheduler_state', 'utf8mb4_general_ci', '74fd1b950f2d2f1153da11ae0af75889648cce95045c2f478ba250a6d408050c', '0fa5e5f8f2740d9e1294d891e763faf06bc8bb9a7f2a0224c678e20b3b2ae8df', '000,001,010,011,100,101,110,111'),
+    ('qrtz_simple_triggers', 'utf8mb4_general_ci', '2f0e6a821006b1bbe189d60cd035f7e931d200b4e03f64611c7514589f82176f', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_simprop_triggers', 'utf8mb4_general_ci', '3dbe02bf9bac8a2fec79d83c79151e69c364acb86ab966b24d66914c42add507', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_triggers', 'utf8mb4_general_ci', '2fc6b2b90109ac29b46d2b7a362f4fb8d7fbce3e22d699ae2ca65eeb0b799e4f', '409ca504080dca6996f8c57f030e89271a8f04d57927f38f717e62bee92b15f2', '000,001,010,011,100,101,110,111'),
+    ('sip_config', 'utf8_general_ci', '746be75a8e4185b41aa0f3f5e6d56ec81c18cf8c3ea4073f492892eec2ba9a8e', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '100,101'),
+    ('sip_config', 'utf8_general_ci', '97cad2b5bf36fa5f673d616c1f33c9ba7eddd53d867e431776cfda24054d14ee', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sip_device', 'utf8_general_ci', '1fe3e813ec2b98919875ad0d063e49b0dcefd8d61acbfa556d32e801cbae1d1d', '9aace1ba1fd233df6bf0dde6fb3154beb2c1d869d311f82f2f3b709508be0725', '000,001,010,011,110,111'),
+    ('sip_device', 'utf8_general_ci', '2b1625073911ff77fcc0f1c283f7d88faecde0fce82f8dcf9b44d70e73528b2e', '9aace1ba1fd233df6bf0dde6fb3154beb2c1d869d311f82f2f3b709508be0725', '100,101'),
+    ('sip_device_channel', 'utf8_general_ci', '276089b790854024ef7ade381b1102579333eaeb188b77b8d05d8f76e864aa4a', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '100,101'),
+    ('sip_device_channel', 'utf8_general_ci', 'b4f40eec2536d44c318741232173be8e830f3734f7c32d36db56821599fba77a', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '110,111'),
+    ('sip_device_channel', 'utf8_general_ci', 'cf6c4ced50c82ab1bcb0aeed46e8fe9d556e00c25b275315f6edcfec6263e950', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '000,001,010,011'),
+    ('sys_auth_user', 'utf8mb4_general_ci', 'f4ea4ae0ae60bb92b1ede8a86b8aafec64a45f50df9770d48a5d952b94b91380', '06020336011bf7f5008ab04260f2536d042ab4fffd6079c53d82b4040753a6f1', '000,001,010,011,100,101,110,111'),
+    ('sys_config', 'utf8mb4_general_ci', '1af0d3e63cb8c3b7ca9c0dc90a0534900be6c03c3ec725831dac10586c684cac', '6a0f26eae7b469a99fe223d1b70f622a8fe9fbe35868f945aa07b7181eacb21a', '000,001,010,011,100,101,110,111'),
+    ('sys_dept', 'utf8mb4_general_ci', '3e48223476cab5beaeb137f5fea585aae5dd3fb71d1fe5582b1ef64944eab550', '7bda49d40797305a7c63549856465ff15b31975854173b80237330a1e3cdf805', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_data', 'utf8mb4_general_ci', '33171a526c33829eedf6d1bf5b50729c1a003b3fc3ca244d83a1b93866feb9c2', '8c1ce4725f4325d1fd3dba45286304344a9c4601def4fc1440f67593ca62d2cf', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_data_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_dict_type', 'utf8mb4_general_ci', '3495ee5dd83cbb75c96f3aa5c0a340844b10faffbb616dfe2ef444141f8b8d65', '19a0d445f0ec2ac398209f89b62c81ada79d44bd59242d376bb871cd8ef07d22', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_type_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_job', 'utf8mb4_general_ci', '05a7f91a66e302047a818d25e268a59a30a61e033cfa8cdc88f1ad398db5357d', '9408f93c785673cbf25570c2851f7ff58710e2d59136c65ec65d17ebbabd240a', '000,001,010,011,100,101,110,111'),
+    ('sys_job_log', 'utf8mb4_general_ci', '47e797b126a11bf18595d8e018192e4d481ee312cb4c40d3404bdbc9cf6202b9', 'a273b6c9fa4c2a4782b088162ecd40c07f220728a0a4c6da0b268ef653794f06', '000,001,010,011,100,101,110,111'),
+    ('sys_logininfor', 'utf8mb4_general_ci', '4b9b3ce89426585ccb2fc93d3b91cbe4735ca77bef1cf6a52f4caea9849313e2', '4731610415325107071215c456f981914c8cb5707165c75ec19a32df23e591b4', '000,001,010,011,100,101,110,111'),
+    ('sys_menu', 'utf8mb4_general_ci', 'fbdcc386d7e23bb35c83a9b86de168f0820cc7c2284247fabea2c6b48bea1a6d', 'f870441a5d78048196ed6e522445bde348556e546cd986326c1a89e39d38dea0', '000,001,010,011,100,101,110,111'),
+    ('sys_menu_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_notice', 'utf8mb4_general_ci', 'cff89c0b7a5c606c05706f5b91cfe89435eff290569c883b9a1ce0d6d52fadff', '96b5d13d7c2d7e87f82b7c050112bcdbe5b39355795d7937e312d46ab467cf0f', '000,001,010,011,100,101,110,111'),
+    ('sys_oper_log', 'utf8mb4_general_ci', '906985de9ca961bc1c292f4e096b4ef6bd5db02136d6582b8d1d61c2ac66a158', '648c0108df62f4c157db7aae5c09452a4ef3856a6561257b97a3a066ff02b411', '000,001,010,011,110,111'),
+    ('sys_oper_log', 'utf8mb4_general_ci', 'd1e204daa608e9a264ecca786cf553ab338d321e8c9ff6ead070540b3aec250b', '523c8cffd6f012d81be5d1da696ac8bd17b220a09733ab7cdb2995d38f7487d1', '100,101'),
+    ('sys_post', 'utf8mb4_general_ci', '9fbf3439ab96d425fc45a0ba2703f3880169b7412711c3309a4c36dc038aafa0', 'a15b36d6bbfda8c601d92cdd492f7fa1d8eaf3f8d9847a3cbe737dd37a8b91f2', '000,001,010,011,100,101,110,111'),
+    ('sys_role', 'utf8mb4_general_ci', '5e213a8140346556efc54885d2ad95bc106e8ff5fac08856baae639be2ee58c4', 'e209a8620c72eeb639afa0ca5df7cb9e7dc6b4dbbc8e8c85dc6eebe9681a255b', '000,001,010,011,100,101,110,111'),
+    ('sys_role_dept', 'utf8mb4_general_ci', '915de69b81a5202c2b13682961fcc562fda77545dc8eadc6c7595b96842ff06b', '52ebc31517bcb046e322dd76e765cbffd0331e7390f5a84d4cc80c125cdd0464', '000,001,010,011,100,101,110,111'),
+    ('sys_role_menu', 'utf8mb4_general_ci', '77eebb7ec84816707d9326f1bf7cbe18d1d872a8279521b64f5f876b3a472382', '94600d867fb291e27ceb04a2c6f1efefd901198b82a56949358f9966521adc2e', '000,001,010,011,100,101,110,111'),
+    ('sys_user', 'utf8mb4_general_ci', 'beacaa58eaf3ed5e9cda16ca31b9d684bcb679c5c24e8f109a6e8bcb737a0faf', '749eab260fce46f04095112c56d077797bf964e5996a0a6268eacc23f1bf275c', '010,011,110,111'),
+    ('sys_user', 'utf8mb4_general_ci', '661c4d10322da7a45d437b2f166b9e150b2974ff41a25eeff5baa7baa9e5b834', '749eab260fce46f04095112c56d077797bf964e5996a0a6268eacc23f1bf275c', '000,001,100,101'),
+    ('sys_user_post', 'utf8mb4_general_ci', 'baf04770e5e331f198535ed34eac0e71f20dc9ca629f46b500d3879f2b701a37', 'b1af7d3bad49deb52526d215569cfe9eb4a63c0addc64311e70435f3319da1d9', '000,001,010,011,100,101,110,111'),
+    ('sys_user_role', 'utf8mb4_general_ci', 'f381c3b3c5769a4b8bd72dd02707e2ca68a4d3956feee6ff2625b7fbf682a3a5', '8f570e00230d2337d03dbadd5a87771716eae61268d91251c4f5607db3dca1ab', '000,001,010,011,100,101,110,111');
+
+    -- 基准为 8.0 强制约束。5.7 完成态仅在业务列末追加保护列，纳入列序和附加属性核对。
+    IF VERSION() LIKE '5.7.%' AND p_done THEN
+        UPDATE fb_shape SET col_sha = '68a8a2f7f0ec56fc45ab3059ff1da239fe26c9f8d91e9f32ae13d351ecb55823'
+         WHERE tbl = 'sys_user' AND FIND_IN_SET(v_branch, branches);
+        IF p_external THEN
+            UPDATE fb_shape SET col_sha = '88df16ee99299162843815d200b7397b0b3e919630946a34a6e361f67b443075'
+             WHERE tbl = 'iot_sip_online_outbox' AND FIND_IN_SET(v_branch, branches);
+        END IF;
+    END IF;
+
+    -- T01 按实际默认定义识别来源。默认 1 不能作为任何通道的归属证据。
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = DATABASE() AND table_name = 'sip_device_channel'
+           AND column_name = 'tenant_id' AND data_type = 'bigint' AND is_nullable = 'NO'
+           AND ((p_tag AND column_default = '1') OR (NOT p_tag AND column_default IS NULL))
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'T01: tenant default does not match declared source';
+    END IF;
+    IF (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE())
+         <> (SELECT COUNT(*) FROM fb_shape WHERE FIND_IN_SET(v_branch, branches)) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: table set does not match origin and completion ledger';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_shape s
+        LEFT JOIN information_schema.tables t ON t.table_schema = DATABASE() AND BINARY t.table_name = BINARY s.tbl
+        LEFT JOIN (
+            SELECT table_name,
+                   SHA2(GROUP_CONCAT(CONCAT_WS('|', column_name,
+                       CASE WHEN data_type IN ('tinyint','smallint','mediumint','int','bigint')
+                                  AND column_type NOT LIKE '%zerofill%' AND column_type NOT LIKE 'tinyint(1)%'
+                            THEN CONCAT(data_type, IF(column_type LIKE '%unsigned%', ' unsigned', ''))
+                            ELSE LOWER(REPLACE(column_type, ', ', ',')) END,
+                       is_nullable, fb_default,
+                       IFNULL(REPLACE(collation_name, 'utf8mb3_', 'utf8_'), '-'),
+                       CASE WHEN data_type IN ('datetime','timestamp') AND datetime_precision = 0
+                                 AND BINARY fb_extra IN ('on update current_timestamp','on update current_timestamp()','on update current_timestamp(0)')
+                            THEN 'on update current_timestamp'
+                            ELSE fb_extra END)
+                       ORDER BY ordinal_position SEPARATOR ';'), 256) AS col_sha
+              FROM (
+                  -- 只分离 8.0 时间函数默认值的 DEFAULT_GENERATED，保留自增、生成列和其他属性。
+                  SELECT f.*,
+                         CASE WHEN VERSION() LIKE '8.0.%' AND data_type IN ('datetime','timestamp')
+                                    AND BINARY fb_default = BINARY CONCAT('CURRENT_TIMESTAMP',
+                                        IF(datetime_precision = 0, '', CONCAT('(', datetime_precision, ')')))
+                              THEN CASE WHEN BINARY LOWER(extra) = 'default_generated' THEN ''
+                                        WHEN BINARY LEFT(LOWER(extra), 18) = 'default_generated ' THEN SUBSTRING(LOWER(extra), 19)
+                                        ELSE '<missing default_generated>' END
+                              ELSE LOWER(extra) END AS fb_extra
+                    FROM (
+                        -- 零精度统一不带括号。显式小数秒精度必须和列精度相符。
+                        SELECT table_name, column_name, column_type, data_type, datetime_precision,
+                               ordinal_position, is_nullable, collation_name, extra,
+                               CASE WHEN data_type IN ('datetime','timestamp') AND datetime_precision = 0
+                                          AND BINARY UPPER(column_default) IN ('CURRENT_TIMESTAMP','CURRENT_TIMESTAMP()','CURRENT_TIMESTAMP(0)')
+                                    THEN 'CURRENT_TIMESTAMP'
+                                    WHEN data_type IN ('datetime','timestamp') AND datetime_precision BETWEEN 1 AND 6
+                                          AND BINARY UPPER(column_default) = BINARY CONCAT('CURRENT_TIMESTAMP(', datetime_precision, ')')
+                                    THEN UPPER(column_default)
+                                    ELSE IFNULL(column_default, '<null>') END AS fb_default
+                          FROM information_schema.columns WHERE table_schema = DATABASE()
+                    ) f
+              ) normalized_columns
+             GROUP BY table_name
+        ) c ON c.table_name = t.table_name
+        LEFT JOIN (
+            SELECT table_name,
+                   SHA2(GROUP_CONCAT(CONCAT_WS('|', index_name, non_unique, seq_in_index, column_name,
+                                               index_type, collation)
+                       ORDER BY BINARY index_name, seq_in_index SEPARATOR ';'), 256) AS idx_sha
+              FROM information_schema.statistics WHERE table_schema = DATABASE() GROUP BY table_name
+        ) i ON i.table_name = t.table_name
+        WHERE FIND_IN_SET(v_branch, s.branches) AND
+              (t.table_name IS NULL OR t.table_type <> 'BASE TABLE' OR t.engine <> 'InnoDB'
+               OR BINARY REPLACE(t.table_collation, 'utf8mb3_', 'utf8_') <> BINARY s.coll
+               OR NOT (BINARY c.col_sha <=> BINARY s.col_sha)
+               OR BINARY IFNULL(i.idx_sha, SHA2('', 256)) <> BINARY s.idx_sha)
+    ) OR EXISTS (
+        SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+          AND (sub_part IS NOT NULL OR column_name IS NULL /*!80016 OR is_visible <> 'YES' */)
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unknown tables, columns, defaults, keys or partial migration';
+    END IF;
+    DROP TEMPORARY TABLE fb_shape;
+    IF (SELECT COUNT(*) FROM information_schema.referential_constraints
+         WHERE constraint_schema = DATABASE()) <> 5
+       OR (SELECT COUNT(*) FROM information_schema.referential_constraints
+            WHERE constraint_schema = DATABASE() AND unique_constraint_schema = DATABASE()
+              AND delete_rule IN ('RESTRICT','NO ACTION') AND update_rule IN ('RESTRICT','NO ACTION')
+              AND constraint_name = CONCAT(UPPER(table_name), '_ibfk_1')
+              AND ((table_name = 'qrtz_triggers' AND referenced_table_name = 'qrtz_job_details')
+                OR (table_name IN ('qrtz_cron_triggers','qrtz_blob_triggers','qrtz_simple_triggers','qrtz_simprop_triggers')
+                    AND referenced_table_name = 'qrtz_triggers'))) <> 5
+       OR (SELECT COUNT(*) FROM information_schema.key_column_usage
+            WHERE table_schema = DATABASE() AND referenced_table_schema = DATABASE()
+              AND column_name = referenced_column_name AND ordinal_position = position_in_unique_constraint
+              AND column_name = ELT(ordinal_position, 'sched_name',
+                  IF(table_name = 'qrtz_triggers', 'job_name', 'trigger_name'),
+                  IF(table_name = 'qrtz_triggers', 'job_group', 'trigger_group'))) <> 15 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: foreign keys differ';
+    END IF;
+    CALL fb300_guards('verify', p_done, v_ext);
+END$$
+
+CREATE PROCEDURE fb300_upgrade()
+SQL SECURITY INVOKER
+BEGIN
+    DECLARE v_external BOOLEAN;
+    DECLARE v_tag BOOLEAN;
+    DECLARE v_done BOOLEAN;
+    DECLARE v_delta BIGINT;
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    IF DATABASE() IS NULL OR NOT (BINARY DATABASE() <=> BINARY @fb_schema)
+       OR LOWER(DATABASE()) IN ('mysql','sys','information_schema','performance_schema')
+       OR NOT (BINARY @fb_review <=> 'EXCLUSIVE_BACKUP_VERIFIED')
+       OR COALESCE(BINARY @fb_store, '') NOT IN ('mysql','taos','iotdb','influx')
+       OR @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
+       OR @@character_set_client <> 'utf8mb4' OR @@character_set_connection <> 'utf8mb4'
+       OR NOT (FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode) OR FIND_IN_SET('STRICT_TRANS_TABLES', @@sql_mode))
+       OR FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@sql_mode) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: verify MySQL, schema, session, storage and backup';
+    END IF;
+    CALL fb300_server();
+    SET v_external = BINARY @fb_store <> 'mysql';
+    IF v_external AND NOT (BINARY @fb_outbox <=> 'SCHEMA_ONLY') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'X01: external storage not approved';
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.triggers WHERE trigger_schema = DATABASE())
+       OR EXISTS (SELECT 1 FROM information_schema.events WHERE event_schema = DATABASE())
+       OR EXISTS (SELECT 1 FROM information_schema.views WHERE table_schema = DATABASE()) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected triggers, events or views';
+    END IF;
+    IF COALESCE(BINARY @fb_origin, '') NOT IN ('tag63','maint70')
+       OR COALESCE(BINARY @fb_stage, '') NOT IN ('base','complete')
+       OR NOT (BINARY @fb_dependencies <=> 'VERIFIED')
+       OR @@group_concat_max_len < 16384
+       OR EXISTS (SELECT 1 FROM information_schema.routines WHERE routine_schema = DATABASE()
+            AND routine_name NOT IN ('fb300_upgrade','fb300_check_shape','fb300_server','fb300_guards')) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: origin, completion ledger, session or dependencies unverified';
+    END IF;
+
+    SET v_tag = BINARY @fb_origin = 'tag63';
+    SET v_done = BINARY @fb_stage = 'complete';
+    CALL fb300_check_shape(v_tag, v_done, v_external);
+    CALL fb300_guards('probe', TRUE, v_external);
+
+    -- 已完成库的阶段记录和外置目标须与核准部署一致。I 可能已送达，停在人工对账。
+    IF v_done THEN
+        IF EXISTS (
+            SELECT 1 FROM sys_user WHERE NOT (
+               (bootstrap_phase IN ('N','P') AND bootstrap_revision IS NULL)
+               OR (bootstrap_phase = 'R' AND bootstrap_revision IS NOT NULL AND bootstrap_revision IN (1,2))
+               OR (bootstrap_phase = 'C' AND bootstrap_revision IS NOT NULL AND bootstrap_revision = 1))
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A01: inconsistent bootstrap phase and revision';
+        END IF;
+        IF v_external THEN
+            IF EXISTS (SELECT 1 FROM iot_sip_online_outbox
+                        WHERE BINARY destination <> BINARY @fb_store OR phase NOT IN ('P','D')
+                           OR (phase = 'P' AND ticket IS NOT NULL)
+                           OR (phase = 'D' AND (ticket IS NULL OR CHAR_LENGTH(ticket) <> 36))) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'X01: reconcile destination, delivery state or unknown outcome; no retry';
+            END IF;
+        END IF;
+    END IF;
+
+    -- 工作区的旧目录、权限、身份、设备凭据、任务和偏好不作为任何存量写入来源。
+    -- 配置按业务键核对，键名和大小写必须准确。存量值始终保留。
+    IF EXISTS (
+        SELECT 1 FROM (
+            SELECT 'sys.account.captchaEnabled' AS k UNION ALL SELECT 'sys.account.registerUser'
+            UNION ALL SELECT 'sys.index.skinName' UNION ALL SELECT 'sys.index.sideTheme'
+            UNION ALL SELECT 'sys.user.initPassword'
+        ) s LEFT JOIN sys_config c ON BINARY LOWER(TRIM(c.config_key)) = BINARY LOWER(s.k)
+        GROUP BY s.k HAVING COUNT(c.config_id) <> 1 OR SUM(BINARY c.config_key = BINARY s.k) <> 1
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: missing, renamed or duplicate configuration';
+    END IF;
+
+    -- D12 / D13 / T01 只承认唯一且可复核的历史引用，不纠正、删除或改绑既有记录。
+    IF EXISTS (SELECT 1 FROM sip_device GROUP BY device_sip_id HAVING COUNT(*) > 1)
+       OR EXISTS (SELECT 1 FROM sip_device_channel GROUP BY device_sip_id, channel_sip_id HAVING COUNT(*) > 1)
+       OR EXISTS (
+            SELECT 1 FROM sip_device s
+            LEFT JOIN iot_device d ON d.serial_number = s.device_sip_id
+            LEFT JOIN iot_product p ON p.product_id = d.product_id
+            WHERE d.device_id IS NULL OR p.product_id IS NULL OR TRIM(s.device_sip_id) = ''
+               OR BINARY s.device_sip_id <> BINARY d.serial_number
+               OR (COALESCE(s.product_id, 0) <> 0 AND s.product_id <> p.product_id)
+               OR p.device_type IS NULL OR p.device_type <> 3 OR d.tenant_id IS NULL
+               OR NOT (d.tenant_id <=> p.tenant_id)
+       ) OR EXISTS (
+            SELECT 1 FROM sip_device_channel c
+            LEFT JOIN sip_device s ON s.device_sip_id = c.device_sip_id
+            LEFT JOIN iot_device d ON d.serial_number = c.device_sip_id
+            LEFT JOIN sys_user u ON u.user_id = c.user_id
+            WHERE s.device_id IS NULL OR d.device_id IS NULL OR u.user_id IS NULL
+               OR BINARY c.device_sip_id <> BINARY d.serial_number OR COALESCE(TRIM(c.channel_sip_id), '') = ''
+               OR NOT (c.product_id <=> d.product_id) OR NOT (c.user_id <=> d.user_id)
+               OR NOT (c.tenant_id <=> d.tenant_id)
+       ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D12/D13/T01: ambiguous devices, products, owners or channel identifiers';
+    END IF;
+
+    IF v_tag AND NOT v_done THEN
+        IF EXISTS (SELECT 1 FROM sip_device_channel c WHERE COALESCE(c.`parentId`, '') <> ''
+                AND BINARY c.`parentId` <> BINARY c.device_sip_id
+                AND (BINARY c.`parentId` = BINARY c.channel_sip_id OR NOT EXISTS (
+                    SELECT 1 FROM sip_device_channel p WHERE BINARY p.device_sip_id = BINARY c.device_sip_id
+                        AND BINARY p.channel_sip_id = BINARY c.`parentId` AND p.tenant_id = c.tenant_id
+                        AND p.product_id = c.product_id))) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D13: old channel parent conflict';
+        END IF;
+    ELSE
+        IF EXISTS (SELECT 1 FROM sip_device_channel c WHERE COALESCE(c.parent_id, '') <> ''
+                AND BINARY c.parent_id <> BINARY c.device_sip_id
+                AND (BINARY c.parent_id = BINARY c.channel_sip_id OR NOT EXISTS (
+                    SELECT 1 FROM sip_device_channel p WHERE BINARY p.device_sip_id = BINARY c.device_sip_id
+                        AND BINARY p.channel_sip_id = BINARY c.parent_id AND p.tenant_id = c.tenant_id
+                        AND p.product_id = c.product_id))) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D13: existing channel parent conflict';
+        END IF;
+    END IF;
+
+    -- 标签才生成补缺集合。维护版只读核必要的 23 类、83 值和 18 个菜单，保留自定义文本。
+    -- 临时目录里的 ref_id 用于识别同号异义，译文绑定的是匹配成功的实际主键。
+    -- 部门菜单 103 只用于复核祖先，不能把历史错译纳入 S03。
+    -- 先整批核业务键、原文、状态和父链，任何冲突都在业务 DDL 前停止。
+
+    -- S01  核对 sys_dict_type
+    CREATE TEMPORARY TABLE fb_ref_1 (
+        ref_id BIGINT PRIMARY KEY, required_item TINYINT NOT NULL,
+        `dict_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `dict_name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `status` char(1) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '0',
+        en_us VARCHAR(200)
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_ref_1 (`ref_id`, `required_item`, `dict_type`, `dict_name`, `status`, `en_us`) VALUES
+    ('1', '1', 'sys_user_sex', '用户性别', '0', 'User gender'),
+    ('2', '0', 'sys_show_hide', '菜单状态', '0', 'Menu status'),
+    ('3', '1', 'sys_normal_disable', '系统开关', '0', 'System switches'),
+    ('4', '1', 'sys_job_status', '任务状态', '0', 'Task status'),
+    ('5', '1', 'sys_job_group', '任务分组', '0', 'Task grouping'),
+    ('6', '1', 'sys_yes_no', '系统是否', '0', 'Whether the system is'),
+    ('7', '1', 'sys_notice_type', '通知类型', '0', 'Notification type'),
+    ('8', '1', 'sys_notice_status', '通知状态', '0', 'Notification status'),
+    ('9', '1', 'sys_oper_type', '操作类型', '0', 'The type of operation'),
+    ('10', '1', 'sys_common_status', '系统状态', '0', 'System status'),
+    ('100', '1', 'iot_things_type', '物模型类别', '0', 'TSL model category'),
+    ('101', '1', 'iot_data_type', '数据类型', '0', 'data type'),
+    ('102', '1', 'iot_yes_no', '是否', '0', 'Whether'),
+    ('103', '1', 'iot_product_status', '产品状态', '0', 'Product status'),
+    ('104', '1', 'iot_device_type', '设备类型', '0', 'Device type'),
+    ('105', '1', 'iot_network_method', '联网方式', '0', 'Networking'),
+    ('106', '1', 'iot_vertificate_method', '认证方式', '0', 'Authentication method'),
+    ('107', '0', 'iot_device_chip', '设备芯片', '0', 'Device chips'),
+    ('109', '1', 'iot_device_status', '设备状态', '0', 'Device status'),
+    ('110', '0', 'iot_is_enable', '是否启用', '0', 'Whether it is enabled'),
+    ('111', '0', 'iot_alert_level', '告警类型', '0', 'Alarm type'),
+    ('112', '0', 'iot_process_status', '处理状态', '0', 'Processing status'),
+    ('113', '0', 'iot_device_log_type', '设备日志类型', '0', 'Device log type'),
+    ('114', '0', 'oauth_platform', 'Oauth开放平台', '0', 'OAuth Open Platform'),
+    ('115', '0', 'iot_social_platform', '第三方登录平台', '0', 'Third-party login platform'),
+    ('116', '0', 'iot_social_platform_status', '第三方登录平台状态', '0', 'Third-party login platform status'),
+    ('117', '1', 'iot_location_way', '设备定位方式', '0', 'How the device is located'),
+    ('118', '0', 'iot_auth_status', '授权码状态', '0', 'Authorization code status'),
+    ('119', '1', 'sip_gen_status', 'SipID状态', '0', 'SipID status'),
+    ('120', '1', 'video_type', '监控设备类型', '0', 'Monitor device types'),
+    ('121', '1', 'channel_type', '通道类型', '0', 'Channel type'),
+    ('122', '0', 'data_collect_type', '轮询方式', '0', 'Polling method'),
+    ('123', '0', 'iot_modbus_poll_time', '批量采集时间', '0', 'Batch collection time'),
+    ('124', '0', 'iot_modbus_status_code', '寄存器功能码', '0', 'Register function code'),
+    ('125', '0', 'iot_transport_type', '传输协议类型', '0', 'The type of transport protocol'),
+    ('126', '1', 'iot_event_type', '设备事件类型', '0', 'Device event type'),
+    ('127', '1', 'iot_function_type', '指令下发类型', '0', 'The type of command delivery'),
+    ('128', '0', 'iot_data_read_write', '读写类型', '0', 'Read and write type'),
+    ('129', '0', 'oat_update_limit', '升级范围', '0', 'Scope of upgrade'),
+    ('130', '0', 'oss_platform_type', '云存储平台类型', '0', 'The type of cloud storage platform'),
+    ('131', '0', 'iot_modbus_data_type', 'modbus数据类型', '0', 'Modbus data type'),
+    ('198', '0', 'rule_script_type', '规则脚本类型', '0', 'The type of rule script'),
+    ('199', '0', 'rule_script_language', '规则脚本语言', '0', 'Rule scripting language'),
+    ('204', '0', 'rule_script_event', '规则脚本事件', '0', 'Rule script events'),
+    ('205', '0', 'rule_script_purpose', '规则脚本用途', '0', 'Rule script usage'),
+    ('206', '0', 'rule_script_action', '规则脚本动作', '0', 'Rule script actions');
+
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_1 s
+        LEFT JOIN sys_dict_type p ON p.`dict_type` <=> s.`dict_type`
+        WHERE v_tag OR s.required_item = 1
+        GROUP BY s.ref_id HAVING COUNT(p.dict_id) <> 1
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing or duplicate business key';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_1 s
+        JOIN sys_dict_type p ON p.`dict_type` <=> s.`dict_type`
+        LEFT JOIN sys_dict_type old_key ON old_key.dict_id = s.ref_id
+        WHERE (v_tag OR s.required_item = 1)
+          AND (NOT ((BINARY p.`dict_type` <=> BINARY s.`dict_type`)
+               AND (BINARY p.`dict_name` <=> BINARY s.`dict_name`)
+               AND (BINARY p.`status` <=> BINARY s.`status`))
+               OR (v_tag AND old_key.dict_id IS NOT NULL AND old_key.dict_id <> p.dict_id)
+               OR (v_tag AND p.dict_id <> s.ref_id AND p.dict_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100, 101, 102, 103, 104, 105, 106, 107, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 198, 199, 204, 205, 206)))
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: ambiguous key, source, status, ancestor or reused id';
+    END IF;
+    CREATE TEMPORARY TABLE fb_map_1 (
+        id BIGINT PRIMARY KEY, zh_cn VARCHAR(200) NOT NULL, en_us VARCHAR(200) NOT NULL
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_map_1 (id, zh_cn, en_us)
+    SELECT p.dict_id, s.dict_name, s.en_us
+      FROM fb_ref_1 s JOIN sys_dict_type p ON p.`dict_type` <=> s.`dict_type`
+     WHERE (v_tag OR s.required_item = 1) AND s.en_us IS NOT NULL;
+    DROP TEMPORARY TABLE fb_ref_1;
+
+    -- S02  核对 sys_dict_data
+    CREATE TEMPORARY TABLE fb_ref_2 (
+        ref_id BIGINT PRIMARY KEY, required_item TINYINT NOT NULL,
+        `dict_type` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `dict_value` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `dict_label` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `status` char(1) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '0',
+        en_us VARCHAR(200)
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_ref_2 (`ref_id`, `required_item`, `dict_type`, `dict_value`, `dict_label`, `status`, `en_us`) VALUES
+    ('1', '1', 'sys_user_sex', '0', '男', '0', 'man'),
+    ('2', '1', 'sys_user_sex', '1', '女', '0', 'woman'),
+    ('3', '1', 'sys_user_sex', '2', '未知', '0', 'Unknown'),
+    ('4', '0', 'sys_show_hide', '0', '显示', '0', 'display'),
+    ('5', '0', 'sys_show_hide', '1', '隐藏', '0', 'hide'),
+    ('6', '1', 'sys_normal_disable', '0', '正常', '0', 'normal'),
+    ('7', '1', 'sys_normal_disable', '1', '停用', '0', 'Deactivated'),
+    ('8', '1', 'sys_job_status', '0', '正常', '0', 'normal'),
+    ('9', '1', 'sys_job_status', '1', '暂停', '0', 'Time out'),
+    ('10', '1', 'sys_job_group', 'DEFAULT', '默认', '0', 'default'),
+    ('11', '1', 'sys_job_group', 'SYSTEM', '系统', '0', 'system'),
+    ('12', '1', 'sys_yes_no', 'Y', '是', '0', 'be'),
+    ('13', '1', 'sys_yes_no', 'N', '否', '0', 'not'),
+    ('14', '1', 'sys_notice_type', '1', '通知', '0', 'notice'),
+    ('15', '1', 'sys_notice_type', '2', '公告', '0', 'announcement'),
+    ('16', '1', 'sys_notice_status', '0', '正常', '0', 'normal'),
+    ('17', '1', 'sys_notice_status', '1', '关闭', '0', 'Shut down'),
+    ('18', '1', 'sys_oper_type', '1', '新增', '0', 'New'),
+    ('19', '1', 'sys_oper_type', '2', '修改', '0', 'revise'),
+    ('20', '1', 'sys_oper_type', '3', '删除', '0', 'Delete'),
+    ('21', '1', 'sys_oper_type', '4', '授权', '0', 'authorization'),
+    ('22', '1', 'sys_oper_type', '5', '导出', '0', 'Export'),
+    ('23', '1', 'sys_oper_type', '6', '导入', '0', 'Import'),
+    ('24', '1', 'sys_oper_type', '7', '强退', '0', 'Forced retreat'),
+    ('25', '1', 'sys_oper_type', '8', '生成代码', '0', 'Generate code'),
+    ('26', '1', 'sys_oper_type', '9', '清空数据', '0', 'Clear the data'),
+    ('27', '1', 'sys_common_status', '0', '成功', '0', 'succeed'),
+    ('28', '1', 'sys_common_status', '1', '失败', '0', 'fail'),
+    ('100', '1', 'iot_things_type', '1', '属性', '0', 'attribute'),
+    ('101', '1', 'iot_things_type', '2', '功能', '0', 'function'),
+    ('102', '1', 'iot_things_type', '3', '事件', '0', 'event'),
+    ('103', '1', 'iot_data_type', 'integer', '整数', '0', 'integer'),
+    ('104', '1', 'iot_data_type', 'decimal', '小数', '0', 'decimal fraction'),
+    ('105', '1', 'iot_data_type', 'bool', '布尔', '0', 'Boolean'),
+    ('106', '1', 'iot_data_type', 'enum', '枚举', '0', 'enumerate'),
+    ('107', '1', 'iot_data_type', 'string', '字符串', '0', 'string'),
+    ('108', '1', 'iot_yes_no', '1', '是', '0', 'be'),
+    ('109', '1', 'iot_yes_no', '0', '否', '0', 'not'),
+    ('110', '1', 'iot_data_type', 'array', '数组', '0', 'array'),
+    ('111', '1', 'iot_product_status', '1', '未发布', '0', 'Unpublished'),
+    ('112', '1', 'iot_product_status', '2', '已发布', '0', 'Published'),
+    ('113', '1', 'iot_device_type', '1', '直连设备', '0', 'Directly connected devices'),
+    ('114', '1', 'iot_device_type', '2', '网关设备', '0', 'Gateway devices'),
+    ('116', '1', 'iot_network_method', '1', 'WIFI', '0', 'WIFI'),
+    ('117', '1', 'iot_network_method', '2', '蜂窝(2G/3G/4G/5G)', '0', 'Cellular (2G/3G/4G/5G)'),
+    ('118', '1', 'iot_network_method', '3', '以太网', '0', 'Ethernet'),
+    ('119', '1', 'iot_vertificate_method', '1', '简单认证', '0', 'Simple authentication'),
+    ('120', '1', 'iot_vertificate_method', '2', '加密认证', '0', 'Cryptographic authentication'),
+    ('122', '0', 'iot_device_chip', '1', 'ESP8266/Arduino', '0', 'ESP8266/Arduino'),
+    ('123', '0', 'iot_device_chip', '2', 'ESP32/Arduino', '0', 'ESP32/Arduino'),
+    ('124', '0', 'iot_device_chip', '3', 'ESP8266/RTOS', '0', 'ESP8266/RTOS'),
+    ('127', '0', 'iot_device_chip', '4', 'ESP32/ESP-IDF', '0', 'ESP32/ESP-IDF'),
+    ('128', '0', 'iot_device_chip', '5', '树莓派/Python', '0', 'Raspberry Pi/Python'),
+    ('129', '1', 'iot_device_status', '1', '未激活', '0', 'Not activated'),
+    ('130', '1', 'iot_device_status', '2', '禁用', '0', 'disable'),
+    ('131', '1', 'iot_device_status', '3', '在线', '0', 'online'),
+    ('132', '1', 'iot_device_status', '4', '离线', '0', 'offline'),
+    ('133', '0', 'iot_is_enable', '1', '启用', '0', 'enable'),
+    ('134', '0', 'iot_is_enable', '0', '禁用', '0', 'disable'),
+    ('135', '0', 'iot_alert_level', '1', '提醒通知', '0', 'Reminder notifications'),
+    ('136', '0', 'iot_alert_level', '2', '轻微问题', '0', 'Minor issues'),
+    ('137', '0', 'iot_alert_level', '3', '严重警告', '0', 'Serious warning'),
+    ('138', '0', 'iot_process_status', '1', '不需要处理', '0', 'No processing is required'),
+    ('139', '0', 'iot_process_status', '2', '未处理', '0', 'Not processed'),
+    ('140', '0', 'iot_process_status', '3', '已处理', '0', 'Processed'),
+    ('141', '0', 'iot_device_log_type', '1', '属性上报', '0', 'Attribute escalation'),
+    ('142', '0', 'iot_device_log_type', '3', '事件上报', '0', 'Event escalation'),
+    ('143', '0', 'iot_device_log_type', '2', '功能调用', '0', 'Function calls'),
+    ('144', '0', 'iot_device_log_type', '4', '设备升级', '0', 'Equipment upgrades'),
+    ('145', '0', 'iot_device_log_type', '5', '设备上线', '0', 'The device goes online'),
+    ('146', '0', 'iot_device_log_type', '6', '设备离线', '0', 'The device is offline'),
+    ('147', '1', 'iot_network_method', '4', '其他', '0', 'other'),
+    ('148', '0', 'iot_device_chip', '6', '安卓/Android', '0', 'Android/Android'),
+    ('149', '0', 'iot_device_chip', '7', '其他', '0', 'other'),
+    ('150', '0', 'oauth_platform', '1', '小度平台', '0', 'Small platform'),
+    ('151', '0', 'oauth_platform', '2', '天猫精灵', '0', 'Tmall Genie'),
+    ('152', '0', 'oauth_platform', '3', '小米小爱', '0', 'Xiaomi Xiaoai'),
+    ('153', '0', 'oauth_platform', '4', '其他平台', '0', 'Other platforms'),
+    ('154', '0', 'iot_social_platform', 'WECHAT', '微信登录', '0', 'WeChat login'),
+    ('155', '0', 'iot_social_platform', 'QQ', 'QQ登录', '0', 'QQ login'),
+    ('156', '0', 'iot_social_platform_status', '0', '启用', '0', 'enable'),
+    ('157', '0', 'iot_social_platform_status', '1', '未启用', '0', 'Not enabled'),
+    ('158', '0', 'iot_social_platform', 'ALIPAY', '支付宝', '0', 'Alipay'),
+    ('159', '1', 'iot_location_way', '1', '自动定位', '0', 'Auto-target'),
+    ('160', '1', 'iot_location_way', '2', '设备定位', '0', 'Device positioning'),
+    ('161', '1', 'iot_location_way', '3', '自定义位置', '0', 'Custom location'),
+    ('162', '1', 'iot_vertificate_method', '3', '简单+加密', '0', 'Simple + Encrypted'),
+    ('163', '0', 'iot_auth_status', '1', '未使用', '0', 'Unused'),
+    ('164', '0', 'iot_auth_status', '2', '已使用', '0', 'Used'),
+    ('165', '1', 'iot_data_type', 'object', '对象', '0', 'object'),
+    ('166', '1', 'iot_device_type', '3', '监控设备', '0', 'Monitor the device'),
+    ('169', '1', 'video_type', '111', 'DVR', '0', 'DVR'),
+    ('170', '1', 'video_type', '118', 'NVR', '0', 'NVR'),
+    ('171', '1', 'video_type', '117', '报警控制器', '0', 'Alarm controller'),
+    ('172', '1', 'video_type', '131', '摄像机', '0', 'camera'),
+    ('173', '1', 'video_type', '132', 'IPC', '0', 'IPC'),
+    ('174', '1', 'video_type', '133', '显示器', '0', 'display'),
+    ('175', '1', 'video_type', '134', '报警输入设备', '0', 'Alarm input device'),
+    ('176', '1', 'video_type', '135', '报警输出设备', '0', 'Alarm output device'),
+    ('177', '1', 'video_type', '136', '语音输入设备', '0', 'Voice input devices'),
+    ('178', '1', 'video_type', '137', '语音输出设备', '0', 'Voice output devices'),
+    ('179', '1', 'video_type', '138', '移动传输设备', '0', 'Mobile Transmission Devices'),
+    ('180', '1', 'channel_type', '117', '报警控制器', '0', 'Alarm controller'),
+    ('181', '1', 'channel_type', '131', '摄像机', '0', 'camera'),
+    ('182', '1', 'channel_type', '132', 'IPC', '0', 'IPC'),
+    ('183', '1', 'channel_type', '133', '显示器', '0', 'display'),
+    ('184', '1', 'channel_type', '134', '报警输入设备', '0', 'Alarm input device'),
+    ('185', '1', 'channel_type', '135', '报警输出设备', '0', 'Alarm output device'),
+    ('186', '1', 'channel_type', '136', '语音输入设备', '0', 'Voice input devices'),
+    ('187', '1', 'channel_type', '137', '语音输出设备', '0', 'Voice output devices'),
+    ('188', '1', 'channel_type', '138', '移动传输设备', '0', 'Mobile Transmission Devices'),
+    ('198', '0', 'iot_transport_type', 'MQTT', 'MQTT', '0', 'MQTT'),
+    ('230', '1', 'sys_oper_type', '0', '其他', '0', 'other'),
+    ('231', '1', 'iot_event_type', '3', '事件上报', '0', 'Event escalation'),
+    ('232', '1', 'iot_event_type', '5', '设备上线', '0', 'The device goes online'),
+    ('233', '1', 'iot_event_type', '6', '设备离线', '0', 'The device is offline'),
+    ('234', '1', 'iot_function_type', '1', '服务下发', '0', 'Service delivery'),
+    ('235', '1', 'iot_function_type', '2', '属性获取', '0', 'Attribute acquisition'),
+    ('237', '0', 'iot_data_read_write', '0', '读写', '0', 'Read and write'),
+    ('238', '0', 'iot_data_read_write', '1', '只读', '0', 'read only'),
+    ('239', '0', 'oat_update_limit', '1', '全部设备', '0', 'All equipment'),
+    ('240', '0', 'oat_update_limit', '2', '指定设备', '0', 'Specify the device'),
+    ('241', '0', 'iot_transport_type', 'GB28181', 'GB28181', '0', 'GB28181'),
+    ('242', '0', 'iot_modbus_status_code', '2', '02(读离散量输入)', '0', '02 (Read Discrete Input)'),
+    ('243', '0', 'iot_modbus_status_code', '4', '04(读输入寄存器)', '0', '04 (Read Input Register)'),
+    ('247', '0', 'iot_social_platform', 'wechat_open_web', '微信开放平台网站应用', '0', 'WeChat open platform website application'),
+    ('248', '0', 'iot_social_platform', 'wechat_open_mobile', '微信开放平台移动应用', '0', 'WeChat open platform mobile application'),
+    ('249', '0', 'iot_social_platform', 'wechat_open_mini_program', '微信开放平台小程序', '0', 'WeChat Open Platform Mini Program'),
+    ('408', '0', 'iot_social_platform', 'wechat_open_web_bind', '微信开放平台网站应用个人中心绑定', '0', 'WeChat open platform website application personal center binding'),
+    ('250', '0', 'iot_modbus_data_type', 'ushort', '16位 无符号', '0', '16-bit unsigned'),
+    ('251', '0', 'iot_modbus_data_type', 'short', '16位 有符号', '0', '16-bit signed'),
+    ('252', '0', 'iot_modbus_data_type', 'long-ABCD', '32位 有符号(ABCD)', '0', '32-bit Signed (ABCD)'),
+    ('253', '0', 'iot_modbus_data_type', 'long-CDAB', '32位 有符号(CDAB)', '0', '32-bit Signed (CDAB)'),
+    ('254', '0', 'iot_modbus_data_type', 'ulong-ABCD', '32位 无符号(ABCD)', '0', '32-bit Unsigned (ABCD)'),
+    ('255', '0', 'iot_modbus_data_type', 'ulong-CDAB', '32位 无符号(CDAB)', '0', '32-bit Unsigned (CDAB)'),
+    ('256', '0', 'iot_modbus_data_type', 'float-ABCD', '32位 浮点数(ABCD)', '0', '32-bit floating-point (ABCD)'),
+    ('257', '0', 'iot_modbus_data_type', 'float-CDAB', '32位 浮点数(CDAB)', '0', '32-bit Floating-Point (CDAB)'),
+    ('749', '0', 'rule_script_language', 'java', 'Java脚本引擎', '0', 'Java Scripting Engine'),
+    ('750', '0', 'rule_script_language', 'js', 'JavaScript脚本引擎', '0', 'JavaScript scripting engine'),
+    ('751', '0', 'rule_script_type', 'script', '普通脚本节点', '0', 'Normal script nodes'),
+    ('752', '0', 'rule_script_type', 'switch_script', '选择脚本节点 (switch)', '0', 'Selecting a Script Node (switch)'),
+    ('753', '0', 'rule_script_type', 'if_script', '条件脚本节点 (if)', '0', 'Conditional Script Node (if)'),
+    ('754', '0', 'rule_script_type', 'for_script', '数量循环节点 (for)', '0', 'Quantity Cycle Node (for)'),
+    ('755', '0', 'rule_script_type', 'while_script', '条件循环节点 (while)', '0', 'Conditional Loop Node (while)'),
+    ('756', '0', 'rule_script_type', 'break_script', '退出循环节点 (break)', '0', 'Exit Loop Node (Break)'),
+    ('757', '0', 'rule_script_language', 'groovy', 'groovy脚本引擎', '0', 'Groovy scripting engine'),
+    ('767', '0', 'rule_script_event', '1', '设备上报', '0', 'The device is escalated'),
+    ('768', '0', 'rule_script_event', '2', '平台下发', '0', 'Distributed by the platform'),
+    ('769', '0', 'rule_script_event', '3', '设备上线', '0', 'The device goes online'),
+    ('770', '0', 'rule_script_event', '4', '设备离线', '0', 'The device is offline'),
+    ('771', '0', 'rule_script_purpose', '1', '数据流', '0', 'data stream'),
+    ('772', '0', 'rule_script_purpose', '2', '触发器', '0', 'trigger'),
+    ('773', '0', 'rule_script_purpose', '3', '执行动作', '0', 'Perform the action'),
+    ('774', '0', 'rule_script_action', '1', '消息重发', '0', 'The message is retransmitted'),
+    ('775', '0', 'rule_script_action', '2', '消息通知', '0', 'Message notifications'),
+    ('776', '0', 'rule_script_action', '3', 'Http推送', '0', 'HTTP push'),
+    ('777', '0', 'rule_script_action', '4', 'Mqtt桥接', '0', 'MQTT bridging');
+
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_2 s
+        LEFT JOIN sys_dict_data p ON p.`dict_type` <=> s.`dict_type` AND p.`dict_value` <=> s.`dict_value`
+        WHERE v_tag OR s.required_item = 1
+        GROUP BY s.ref_id HAVING COUNT(p.dict_code) <> 1
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing or duplicate business key';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_2 s
+        JOIN sys_dict_data p ON p.`dict_type` <=> s.`dict_type` AND p.`dict_value` <=> s.`dict_value`
+        LEFT JOIN sys_dict_data old_key ON old_key.dict_code = s.ref_id
+        WHERE (v_tag OR s.required_item = 1)
+          AND (NOT ((BINARY p.`dict_type` <=> BINARY s.`dict_type`)
+               AND (BINARY p.`dict_value` <=> BINARY s.`dict_value`)
+               AND (BINARY p.`dict_label` <=> BINARY s.`dict_label`)
+               AND (BINARY p.`status` <=> BINARY s.`status`))
+               OR (v_tag AND old_key.dict_code IS NOT NULL AND old_key.dict_code <> p.dict_code)
+               OR (v_tag AND p.dict_code <> s.ref_id AND p.dict_code IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 116, 117, 118, 119, 120, 122, 123, 124, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 169, 170, 171, 172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 198, 199, 201, 230, 231, 232, 233, 234, 235, 237, 238, 239, 240, 241, 242, 243, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 749, 750, 751, 752, 753, 754, 755, 756, 757, 767, 768, 769, 770, 771, 772, 773, 774, 775, 776, 777)))
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: ambiguous key, source, status, ancestor or reused id';
+    END IF;
+    CREATE TEMPORARY TABLE fb_map_2 (
+        id BIGINT PRIMARY KEY, zh_cn VARCHAR(200) NOT NULL, en_us VARCHAR(200) NOT NULL
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_map_2 (id, zh_cn, en_us)
+    SELECT p.dict_code, s.dict_label, s.en_us
+      FROM fb_ref_2 s JOIN sys_dict_data p ON p.`dict_type` <=> s.`dict_type` AND p.`dict_value` <=> s.`dict_value`
+     WHERE (v_tag OR s.required_item = 1) AND s.en_us IS NOT NULL;
+    DROP TEMPORARY TABLE fb_ref_2;
+
+    -- S03  核对 sys_menu
+    CREATE TEMPORARY TABLE fb_ref_3 (
+        ref_id BIGINT PRIMARY KEY, required_item TINYINT NOT NULL,
+        `parent_id` bigint(20) NULL DEFAULT 0,
+        `menu_type` char(1) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `path` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '',
+        `component` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL,
+        `perms` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL,
+        `query` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL,
+        `menu_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NOT NULL,
+        `status` char(1) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '0',
+        en_us VARCHAR(200)
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_ref_3 (`ref_id`, `required_item`, `parent_id`, `menu_type`, `path`, `component`, `perms`, `query`, `menu_name`, `status`, `en_us`) VALUES
+    ('1', '1', '0', 'M', 'system', NULL, '', '', '系统管理', '0', 'system management'),
+    ('2', '0', '0', 'M', 'monitor', NULL, '', '', '系统监控', '0', 'System monitoring'),
+    ('3', '0', '0', 'M', 'tool', NULL, '', '', '系统工具', '0', 'System Tools'),
+    ('100', '1', '1', 'C', 'user', 'system/user/index', 'system:user:list', '', '用户管理', '0', 'user management '),
+    ('101', '1', '1', 'C', 'role', 'system/role/index', 'system:role:list', '', '角色管理', '0', 'Role management'),
+    ('102', '1', '1', 'C', 'menu', 'system/menu/index', 'system:menu:list', '', '菜单管理', '0', 'Menu management'),
+    ('104', '0', '1', 'C', 'post', 'system/post/index', 'system:post:list', '', '岗位管理', '0', 'Job management'),
+    ('105', '1', '1', 'C', 'dict', 'system/dict/index', 'system:dict:list', '', '字典管理', '0', 'Dictionary management'),
+    ('106', '1', '1', 'C', 'config', 'system/config/index', 'system:config:list', '', '参数设置', '0', 'Parameter settings'),
+    ('107', '0', '1', 'C', 'notice', 'system/notice/index', 'system:notice:list', '', '通知公告', '0', 'Notice Announcement'),
+    ('108', '0', '1', 'M', 'log', '', '', '', '日志管理', '0', 'Log management'),
+    ('109', '0', '2', 'C', 'online', 'monitor/online/index', 'monitor:online:list', '', '在线用户', '0', 'Online users'),
+    ('110', '0', '2', 'C', 'job', 'monitor/job/index', 'monitor:job:list', '', '定时任务', '0', 'Scheduled tasks'),
+    ('111', '0', '2', 'C', 'druid', 'monitor/druid/index', 'monitor:druid:list', '', '数据监控', '0', 'Data monitoring'),
+    ('112', '0', '2', 'C', 'server', 'monitor/server/index', 'monitor:server:list', '', '服务监控', '0', 'Service monitoring'),
+    ('113', '0', '2', 'C', 'cache', 'monitor/cache/index', 'monitor:cache:list', '', '缓存监控', '0', 'Cache monitoring'),
+    ('114', '0', '3', 'C', 'build', 'tool/build/index', 'tool:build:list', '', '表单构建', '0', 'Form construction'),
+    ('115', '0', '3', 'C', 'gen', 'tool/gen/index', 'tool:gen:list', '', '代码生成', '0', 'code generation'),
+    ('116', '0', '3', 'C', 'swagger', 'tool/swagger/index', 'tool:swagger:list', '', '系统接口', '0', 'system interface '),
+    ('124', '0', '2', 'C', 'cacheList', 'monitor/cache/list', 'monitor:cache:list', '', '缓存列表', '0', 'Cache List'),
+    ('500', '0', '108', 'C', 'operlog', 'monitor/operlog/index', 'monitor:operlog:list', '', '操作日志', '0', 'Operation log'),
+    ('501', '0', '108', 'C', 'logininfor', 'monitor/logininfor/index', 'monitor:logininfor:list', '', '登录日志', '0', 'Login log'),
+    ('1001', '1', '100', 'F', '', '', 'system:user:query', '', '用户查询', '0', 'User query'),
+    ('1002', '0', '100', 'F', '', '', 'system:user:add', '', '用户新增', '0', 'User addition'),
+    ('1003', '0', '100', 'F', '', '', 'system:user:edit', '', '用户修改', '0', 'User modification'),
+    ('1004', '0', '100', 'F', '', '', 'system:user:remove', '', '用户删除', '0', 'User deletion'),
+    ('1005', '0', '100', 'F', '', '', 'system:user:export', '', '用户导出', '0', 'User export'),
+    ('1006', '0', '100', 'F', '', '', 'system:user:import', '', '用户导入', '0', 'User import'),
+    ('1007', '0', '100', 'F', '', '', 'system:user:resetPwd', '', '重置密码', '0', 'reset password '),
+    ('1008', '1', '101', 'F', '', '', 'system:role:query', '', '角色查询', '0', 'Role query'),
+    ('1009', '0', '101', 'F', '', '', 'system:role:add', '', '角色新增', '0', 'New role addition'),
+    ('1010', '0', '101', 'F', '', '', 'system:role:edit', '', '角色修改', '0', 'Role modification'),
+    ('1011', '0', '101', 'F', '', '', 'system:role:remove', '', '角色删除', '0', 'Role deletion'),
+    ('1012', '0', '101', 'F', '', '', 'system:role:export', '', '角色导出', '0', 'Character export'),
+    ('1013', '1', '102', 'F', '', '', 'system:menu:query', '', '菜单查询', '0', 'Menu query'),
+    ('1014', '0', '102', 'F', '', '', 'system:menu:add', '', '菜单新增', '0', 'Menu addition'),
+    ('1015', '0', '102', 'F', '', '', 'system:menu:edit', '', '菜单修改', '0', 'Menu modification'),
+    ('1016', '0', '102', 'F', '', '', 'system:menu:remove', '', '菜单删除', '0', 'Menu deletion'),
+    ('1017', '0', '103', 'F', '', '', 'system:dept:query', '', '部门查询', '0', 'Departmental inquiry'),
+    ('1018', '0', '103', 'F', '', '', 'system:dept:add', '', '部门新增', '0', 'Department addition'),
+    ('1019', '0', '103', 'F', '', '', 'system:dept:edit', '', '部门修改', '0', 'Department modification'),
+    ('1020', '0', '103', 'F', '', '', 'system:dept:remove', '', '部门删除', '0', 'Department deletion'),
+    ('1021', '0', '104', 'F', '', '', 'system:post:query', '', '岗位查询', '0', 'Job Search'),
+    ('1022', '0', '104', 'F', '', '', 'system:post:add', '', '岗位新增', '0', 'Job addition'),
+    ('1023', '0', '104', 'F', '', '', 'system:post:edit', '', '岗位修改', '0', 'Position modification'),
+    ('1024', '0', '104', 'F', '', '', 'system:post:remove', '', '岗位删除', '0', 'Position deletion'),
+    ('1025', '0', '104', 'F', '', '', 'system:post:export', '', '岗位导出', '0', 'Job export'),
+    ('1026', '1', '105', 'F', '#', '', 'system:dict:query', '', '字典查询', '0', 'Dictionary query'),
+    ('1027', '0', '105', 'F', '#', '', 'system:dict:add', '', '字典新增', '0', 'Dictionary addition'),
+    ('1028', '0', '105', 'F', '#', '', 'system:dict:edit', '', '字典修改', '0', 'Dictionary modification'),
+    ('1029', '0', '105', 'F', '#', '', 'system:dict:remove', '', '字典删除', '0', 'Dictionary deletion'),
+    ('1030', '0', '105', 'F', '#', '', 'system:dict:export', '', '字典导出', '0', 'Dictionary export'),
+    ('1031', '1', '106', 'F', '#', '', 'system:config:query', '', '参数查询', '0', 'Parameter query'),
+    ('1032', '0', '106', 'F', '#', '', 'system:config:add', '', '参数新增', '0', 'Parameter addition'),
+    ('1033', '0', '106', 'F', '#', '', 'system:config:edit', '', '参数修改', '0', 'Parameter modification'),
+    ('1034', '0', '106', 'F', '#', '', 'system:config:remove', '', '参数删除', '0', 'Parameter deletion'),
+    ('1035', '0', '106', 'F', '#', '', 'system:config:export', '', '参数导出', '0', 'Parameter export'),
+    ('1036', '0', '107', 'F', '#', '', 'system:notice:query', '', '公告查询', '0', 'Announcement inquiry'),
+    ('1037', '0', '107', 'F', '#', '', 'system:notice:add', '', '公告新增', '0', 'Announcement added'),
+    ('1038', '0', '107', 'F', '#', '', 'system:notice:edit', '', '公告修改', '0', 'Announcement modification'),
+    ('1039', '0', '107', 'F', '#', '', 'system:notice:remove', '', '公告删除', '0', 'Announcement deletion'),
+    ('1040', '0', '500', 'F', '#', '', 'monitor:operlog:query', '', '操作查询', '0', 'Operation query'),
+    ('1041', '0', '500', 'F', '#', '', 'monitor:operlog:remove', '', '操作删除', '0', 'Operation deletion'),
+    ('1042', '0', '500', 'F', '#', '', 'monitor:operlog:export', '', '日志导出', '0', 'Log export'),
+    ('1043', '0', '501', 'F', '#', '', 'monitor:logininfor:query', '', '登录查询', '0', 'Login query'),
+    ('1044', '0', '501', 'F', '#', '', 'monitor:logininfor:remove', '', '登录删除', '0', 'Login Delete'),
+    ('1045', '0', '501', 'F', '#', '', 'monitor:logininfor:export', '', '日志导出', '0', 'Log export'),
+    ('1046', '0', '109', 'F', '#', '', 'monitor:online:query', '', '在线查询', '0', 'Online inquiry'),
+    ('1047', '0', '109', 'F', '#', '', 'monitor:online:batchLogout', '', '批量强退', '0', 'Batch forced refunds'),
+    ('1048', '0', '109', 'F', '#', '', 'monitor:online:forceLogout', '', '单条强退', '0', 'Single strong refund'),
+    ('1049', '0', '110', 'F', '#', '', 'monitor:job:query', '', '任务查询', '0', 'Task query'),
+    ('1050', '0', '110', 'F', '#', '', 'monitor:job:add', '', '任务新增', '0', 'Task addition'),
+    ('1051', '0', '110', 'F', '#', '', 'monitor:job:edit', '', '任务修改', '0', 'Task modification'),
+    ('1052', '0', '110', 'F', '#', '', 'monitor:job:remove', '', '任务删除', '0', 'Task deletion'),
+    ('1053', '0', '110', 'F', '#', '', 'monitor:job:changeStatus', '', '状态修改', '0', 'Status modification'),
+    ('1054', '0', '110', 'F', '#', '', 'monitor:job:export', '', '任务导出', '0', 'Task export'),
+    ('1055', '0', '115', 'F', '#', '', 'tool:gen:query', '', '生成查询', '0', 'Generate query'),
+    ('1056', '0', '115', 'F', '#', '', 'tool:gen:edit', '', '生成修改', '0', 'Generate modifications'),
+    ('1057', '0', '115', 'F', '#', '', 'tool:gen:remove', '', '生成删除', '0', 'Generate Delete'),
+    ('1058', '0', '115', 'F', '#', '', 'tool:gen:import', '', '导入代码', '0', 'Import code'),
+    ('1059', '0', '115', 'F', '#', '', 'tool:gen:preview', '', '预览代码', '0', 'Preview code'),
+    ('1060', '0', '115', 'F', '#', '', 'tool:gen:code', '', '生成代码', '0', 'Generate code'),
+    ('1065', '0', '501', 'F', '#', '', 'monitor:logininfor:unlock', '', '账户解锁', '0', 'Account unlocking'),
+    ('2000', '1', '0', 'M', 'iot', NULL, '', NULL, '设备管理', '0', 'device management'),
+    ('2001', '1', '2000', 'C', 'category', 'iot/category/index', 'iot:category:list', NULL, '产品分类', '0', 'Product classification'),
+    ('2002', '1', '2001', 'F', '#', '', 'iot:category:query', NULL, '产品分类查询', '0', 'Product classification query'),
+    ('2003', '0', '2001', 'F', '#', '', 'iot:category:add', NULL, '产品分类新增', '0', 'Product classification added'),
+    ('2004', '0', '2001', 'F', '#', '', 'iot:category:edit', NULL, '产品分类修改', '0', 'Product classification modification'),
+    ('2005', '0', '2001', 'F', '#', '', 'iot:category:remove', NULL, '产品分类删除', '0', 'Delete product category'),
+    ('2006', '0', '2001', 'F', '#', '', 'iot:category:export', NULL, '产品分类导出', '0', 'Product classification export'),
+    ('2007', '1', '2000', 'C', 'device', 'iot/device/index', 'iot:device:list', NULL, '设备管理', '0', 'device management'),
+    ('2008', '1', '2007', 'F', '#', '', 'iot:device:query', NULL, '设备查询', '0', 'Equipment inquiry'),
+    ('2009', '0', '2007', 'F', '#', '', 'iot:device:add', NULL, '设备新增', '0', 'Equipment addition'),
+    ('2010', '0', '2007', 'F', '#', '', 'iot:device:edit', NULL, '设备修改', '0', 'Equipment modification'),
+    ('2011', '0', '2007', 'F', '#', '', 'iot:device:remove', NULL, '设备删除', '0', 'Device deletion'),
+    ('2012', '0', '2007', 'F', '#', '', 'iot:device:export', NULL, '设备导出', '0', 'Device export'),
+    ('2019', '0', '2000', 'C', 'group', 'iot/group/index', 'iot:group:list', NULL, '设备分组', '0', 'Equipment grouping'),
+    ('2020', '0', '2019', 'F', '#', '', 'iot:group:query', NULL, '设备分组查询', '0', 'Equipment grouping query'),
+    ('2021', '0', '2019', 'F', '#', '', 'iot:group:add', NULL, '设备分组新增', '0', 'New equipment grouping'),
+    ('2022', '0', '2019', 'F', '#', '', 'iot:group:edit', NULL, '设备分组修改', '0', 'Equipment grouping modification'),
+    ('2023', '0', '2019', 'F', '#', '', 'iot:group:remove', NULL, '设备分组删除', '0', 'Device group deletion'),
+    ('2024', '0', '2019', 'F', '#', '', 'iot:group:export', NULL, '设备分组导出', '0', 'Equipment group export'),
+    ('2043', '1', '2000', 'C', 'product', 'iot/product/index', 'iot:product:list', NULL, '产品管理', '0', 'product management '),
+    ('2044', '1', '2043', 'F', '#', '', 'iot:product:query', NULL, '产品查询', '0', 'Product inquiry'),
+    ('2045', '0', '2043', 'F', '#', '', 'iot:product:add', NULL, '产品新增', '0', 'Product addition'),
+    ('2046', '0', '2043', 'F', '#', '', 'iot:product:edit', NULL, '产品修改', '0', 'Product modification'),
+    ('2047', '0', '2043', 'F', '#', '', 'iot:product:remove', NULL, '产品删除', '0', 'Product deletion'),
+    ('2048', '0', '2043', 'F', '#', '', 'iot:product:export', NULL, '产品导出', '0', 'Product export'),
+    ('2049', '0', '2000', 'C', 'template', 'iot/template/index', 'iot:template:list', NULL, '通用物模型', '0', 'Universal object model'),
+    ('2050', '0', '2049', 'F', '#', '', 'iot:template:query', NULL, '通用物模型查询', '0', 'General object model query'),
+    ('2051', '0', '2049', 'F', '#', '', 'iot:template:add', NULL, '通用物模型新增', '0', 'Addition of Universal Object Model'),
+    ('2052', '0', '2049', 'F', '#', '', 'iot:template:edit', NULL, '通用物模型修改', '0', 'Modification of Universal Object Model'),
+    ('2053', '0', '2049', 'F', '#', '', 'iot:template:remove', NULL, '通用物模型删除', '0', 'Universal object model deletion'),
+    ('2054', '0', '2049', 'F', '#', '', 'iot:template:export', NULL, '通用物模型导出', '0', 'Export of Universal Object Model'),
+    ('2123', '0', '1', 'C', 'newsCategory', 'iot/newsCategory/index', 'iot:newsCategory:list', NULL, '新闻分类', '0', 'News classification'),
+    ('2124', '0', '2123', 'F', '#', '', 'iot:newsCategory:query', NULL, '新闻分类查询', '0', 'News classification query'),
+    ('2125', '0', '2123', 'F', '#', '', 'iot:newsCategory:add', NULL, '新闻分类新增', '0', 'New news category added'),
+    ('2126', '0', '2123', 'F', '#', '', 'iot:newsCategory:edit', NULL, '新闻分类修改', '0', 'News classification modification'),
+    ('2127', '0', '2123', 'F', '#', '', 'iot:newsCategory:remove', NULL, '新闻分类删除', '0', 'Delete news category'),
+    ('2128', '0', '2123', 'F', '#', '', 'iot:newsCategory:export', NULL, '新闻分类导出', '0', 'Export news categories'),
+    ('2129', '0', '1', 'C', 'news', 'iot/news/index', 'iot:news:list', NULL, '新闻资讯', '0', 'News and Information'),
+    ('2130', '0', '2129', 'F', '#', '', 'iot:news:query', NULL, '新闻资讯查询', '0', 'News and Information Inquiry'),
+    ('2131', '0', '2129', 'F', '#', '', 'iot:news:add', NULL, '新闻资讯新增', '0', 'New news and information added'),
+    ('2132', '0', '2129', 'F', '#', '', 'iot:news:edit', NULL, '新闻资讯修改', '0', 'News and Information Modification'),
+    ('2133', '0', '2129', 'F', '#', '', 'iot:news:remove', NULL, '新闻资讯删除', '0', 'Delete news and information'),
+    ('2134', '0', '2129', 'F', '#', '', 'iot:news:export', NULL, '新闻资讯导出', '0', 'Export news and information'),
+    ('2136', '0', '2043', 'F', '#', '', 'iot:authorize:query', NULL, '产品授权码查询', '0', 'Product authorization code query'),
+    ('2137', '0', '2043', 'F', '#', '', 'iot:authorize:add', NULL, '产品授权码新增', '0', 'Product authorization code added'),
+    ('2138', '0', '2043', 'F', '#', '', 'iot:authorize:edit', NULL, '产品授权码修改', '0', 'Product authorization code modification'),
+    ('2139', '0', '2043', 'F', '#', '', 'iot:authorize:remove', NULL, '产品授权码删除', '0', 'Product authorization code deletion'),
+    ('2140', '0', '2043', 'F', '#', '', 'iot:authorize:export', NULL, '产品授权码导出', '0', 'Export of Product Authorization Code'),
+    ('2141', '0', '1', 'C', 'platform', 'iot/platform/index', 'iot:platform:list', NULL, '三方登录', '0', 'Three party login'),
+    ('2148', '0', '2007', 'F', '', NULL, 'iot:device:timer', NULL, '设备定时', '0', 'Equipment timing'),
+    ('3031', '0', '0', 'M', 'netty', NULL, '', NULL, 'Netty管理', '0', 'Netty Management'),
+    ('3032', '0', '3031', 'C', 'client', 'iot/netty/clients', 'monitor:server:list', NULL, '客户端', '0', 'client'),
+    ('3033', '0', '2000', 'F', 'log', 'iot/log/index', 'iot:event:list', NULL, '事件日志', '0', 'Event log'),
+    ('3034', '0', '3033', 'F', '#', '', 'iot:event:query', NULL, '事件日志查询', '0', 'Event log query'),
+    ('3035', '0', '3033', 'F', '#', '', 'iot:event:add', NULL, '事件日志新增', '0', 'Event log addition'),
+    ('3036', '0', '3033', 'F', '#', '', 'iot:event:edit', NULL, '事件日志修改', '0', 'Event log modification'),
+    ('3037', '0', '3033', 'F', '#', '', 'iot:event:remove', NULL, '事件日志删除', '0', 'Event log deletion'),
+    ('3038', '0', '3033', 'F', '#', '', 'iot:event:export', NULL, '事件日志导出', '0', 'Event log export'),
+    ('103', '0', '1', 'C', 'dept', 'system/dept/index', 'system:dept:list', '', '部门管理', '0', NULL);
+
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_3 s
+        LEFT JOIN sys_menu p ON p.`parent_id` <=> s.`parent_id` AND p.`menu_type` <=> s.`menu_type` AND p.`path` <=> s.`path` AND p.`component` <=> s.`component` AND p.`perms` <=> s.`perms` AND p.`query` <=> s.`query`
+        WHERE v_tag OR s.required_item = 1
+        GROUP BY s.ref_id HAVING COUNT(p.menu_id) <> 1
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing or duplicate business key';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_ref_3 s
+        JOIN sys_menu p ON p.`parent_id` <=> s.`parent_id` AND p.`menu_type` <=> s.`menu_type` AND p.`path` <=> s.`path` AND p.`component` <=> s.`component` AND p.`perms` <=> s.`perms` AND p.`query` <=> s.`query`
+        LEFT JOIN sys_menu old_key ON old_key.menu_id = s.ref_id
+        WHERE (v_tag OR s.required_item = 1)
+          AND (NOT ((BINARY p.`parent_id` <=> BINARY s.`parent_id`)
+               AND (BINARY p.`menu_type` <=> BINARY s.`menu_type`)
+               AND (BINARY p.`path` <=> BINARY s.`path`)
+               AND (BINARY p.`component` <=> BINARY s.`component`)
+               AND (BINARY p.`perms` <=> BINARY s.`perms`)
+               AND (BINARY p.`query` <=> BINARY s.`query`)
+               AND (BINARY p.`menu_name` <=> BINARY s.`menu_name`)
+               AND (BINARY p.`status` <=> BINARY s.`status`))
+               OR (v_tag AND old_key.menu_id IS NOT NULL AND old_key.menu_id <> p.menu_id) OR p.menu_id <> s.ref_id)
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: ambiguous key, source, status, ancestor or reused id';
+    END IF;
+    CREATE TEMPORARY TABLE fb_map_3 (
+        id BIGINT PRIMARY KEY, zh_cn VARCHAR(200) NOT NULL, en_us VARCHAR(200) NOT NULL
+    ) ENGINE = InnoDB CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+    INSERT INTO fb_map_3 (id, zh_cn, en_us)
+    SELECT p.menu_id, s.menu_name, s.en_us
+      FROM fb_ref_3 s JOIN sys_menu p ON p.`parent_id` <=> s.`parent_id` AND p.`menu_type` <=> s.`menu_type` AND p.`path` <=> s.`path` AND p.`component` <=> s.`component` AND p.`perms` <=> s.`perms` AND p.`query` <=> s.`query`
+     WHERE (v_tag OR s.required_item = 1) AND s.en_us IS NOT NULL;
+    DROP TEMPORARY TABLE fb_ref_3;
+
+    -- 维护版和已完成库不重播 L/S 段。保留已有时区、额外语言、偏好和所有原始数据。
+    IF NOT v_tag OR v_done THEN
+        IF EXISTS (SELECT 1 FROM app_language
+               WHERE language IS NULL OR TRIM(language) = ''
+                  OR (LOWER(TRIM(language)) IN ('zh-cn','en-us') AND BINARY language NOT IN ('zh-CN','en-US')))
+           OR EXISTS (SELECT 1 FROM app_language GROUP BY LOWER(TRIM(language)) HAVING COUNT(*) > 1)
+           OR (SELECT COUNT(*) FROM app_language WHERE BINARY language IN ('zh-CN','en-US')) <> 2 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: missing or ambiguous language codes';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_1 m LEFT JOIN sys_dict_type_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_dict_type_translate t LEFT JOIN sys_dict_type p ON p.dict_id = t.id WHERE p.dict_id IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing, orphaned or conflicting translation';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_2 m LEFT JOIN sys_dict_data_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_dict_data_translate t LEFT JOIN sys_dict_data p ON p.dict_code = t.id WHERE p.dict_code IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing, orphaned or conflicting translation';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_3 m LEFT JOIN sys_menu_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_menu_translate t LEFT JOIN sys_menu p ON p.menu_id = t.id WHERE p.menu_id IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing, orphaned or conflicting translation';
+        END IF;
+    END IF;
+
+    IF v_tag AND NOT v_done THEN
+        -- 只在完整标签前态建立会话内快照。保留日志的全部列，不按编号检索或补造归属。
+        -- 主键逐一校验，临时表不作为恢复介质。禁止导出结果值。
+
+        CREATE TEMPORARY TABLE fb_keep_d09 ENGINE = InnoDB AS
+        SELECT `log_id`, `identity`, `model_name`, `log_type`, `log_value`, `device_id`, `device_name`, `serial_number`, `is_monitor`, `mode`, `user_id`, `user_name`, `tenant_id`, `tenant_name`, `create_by`, `create_time`, `remark` FROM iot_device_log;
+
+        CREATE TEMPORARY TABLE fb_keep_d10 ENGINE = InnoDB AS
+        SELECT `log_id`, `identity`, `model_name`, `log_type`, `log_value`, `device_id`, `device_name`, `serial_number`, `is_monitor`, `mode`, `user_id`, `user_name`, `tenant_id`, `tenant_name`, `create_by`, `create_time`, `remark` FROM iot_event_log;
+
+        CREATE TEMPORARY TABLE fb_keep_d11 ENGINE = InnoDB AS
+        SELECT `id`, `product_id`, `product_name`, `enabled`, `isdefault`, `seniorSdp`, `domain`, `server_sipid`, `ip`, `port`, `del_flag`, `create_by`, `create_time`, `update_by`, `update_time`, `remark` FROM sip_config;
+
+        CREATE TEMPORARY TABLE fb_keep_d12 ENGINE = InnoDB AS
+        SELECT `device_id`, `product_id`, `product_name`, `device_sip_id`, `device_name`, `manufacturer`, `model`, `firmware`, `transport`, `streamMode`, `online`, `registerTime`, `lastConnectTime`, `active_time`, `ip`, `port`, `hostAddress`, `del_flag`, `create_by`, `create_time`, `update_by`, `update_time`, `remark` FROM sip_device;
+
+        CREATE TEMPORARY TABLE fb_keep_d13 ENGINE = InnoDB AS
+        SELECT `id`, `tenant_id`, `tenant_name`, `product_id`, `product_name`, `user_id`, `user_name`, `device_sip_id`, `channel_sip_id`, `channel_name`, `register_time`, `device_type`, `channel_type`, `cityCode`, `civilCode`, `manufacture`, `model`, `owner`, `block`, `address`, `parentId`, `ipAddress`, `port`, `PTZType`, `PTZTypeText`, `status`, `longitude`, `latitude`, `streamId`, `subCount`, `parental`, `hasAudio`, `del_flag`, `create_by`, `create_time`, `update_by`, `update_time`, `remark` FROM sip_device_channel;
+
+-- D01  仅正式标签缺少此表。
+CREATE TABLE `app_language` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `language` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '语言',
+  `country` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '国家',
+  `time_zone` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '时区',
+  `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '创建者',
+  `create_time` datetime NULL DEFAULT NULL COMMENT '创建时间',
+  `lang_name` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '语言名称',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_unicode_ci COMMENT = 'app语言';
+
+-- D02  仅正式标签缺少此表。
+CREATE TABLE `app_preferences` (
+                                    `id` bigint(20) NOT NULL AUTO_INCREMENT COMMENT '主键id',
+                                    `user_id` bigint(20) NULL DEFAULT NULL COMMENT '用户',
+                                    `language` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '语言',
+                                    `time_zone` varchar(20) CHARACTER SET utf8 COLLATE utf8_unicode_ci NULL DEFAULT NULL COMMENT '时区',
+                                    `create_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '创建者',
+                                    `create_time` datetime NULL DEFAULT NULL COMMENT '创建时间',
+                                    `update_by` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '更新者',
+                                    `update_time` datetime NULL DEFAULT NULL COMMENT '更新时间',
+                                    `remark` varchar(500) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '备注',
+                                    PRIMARY KEY (`id`) USING BTREE,
+                                    UNIQUE INDEX `PRIAMRK_USER_LANG`(`user_id`, `language`) USING BTREE COMMENT '用户语言唯一'
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_unicode_ci COMMENT = 'APP用户偏好设置';
+
+-- D03  仅正式标签缺少此表。
+CREATE TABLE `iot_things_model_template_translate` (
+  `id` bigint(20) NOT NULL COMMENT 'ID',
+  `zh_cn` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'zh_CN',
+  `en_us` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'en_US',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci COMMENT = '物模型模板翻译表';
+
+-- D04  仅正式标签缺少此表。
+CREATE TABLE `iot_things_model_translate` (
+  `id` bigint(20) NOT NULL COMMENT 'ID',
+  `zh_cn` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'zh_CN',
+  `en_us` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'en_US',
+  `product_id` bigint(20) NULL DEFAULT NULL COMMENT '产品ID',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci COMMENT = '物模型翻译表';
+
+-- D05  仅正式标签缺少此表。
+CREATE TABLE `sys_dict_data_translate` (
+  `id` bigint(20) NOT NULL COMMENT 'ID',
+  `zh_cn` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'zh_CN',
+  `en_us` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'en_US',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci COMMENT = '字典数据翻译表';
+
+-- D06  仅正式标签缺少此表。
+CREATE TABLE `sys_dict_type_translate` (
+  `id` bigint(20) NOT NULL COMMENT 'ID',
+  `zh_cn` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'zh_CN',
+  `en_us` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'en_US',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci COMMENT = '字典类型翻译表';
+
+-- D07  仅正式标签缺少此表。
+CREATE TABLE `sys_menu_translate` (
+  `id` bigint(20) NOT NULL COMMENT '菜单ID',
+  `zh_cn` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'zh_CN菜单名称',
+  `en_us` varchar(200) CHARACTER SET utf8 COLLATE utf8_general_ci NULL DEFAULT NULL COMMENT 'en菜单名称',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci COMMENT = '菜单名称翻译表';
+
+        -- D08  新增生成器数据名
+        ALTER TABLE `gen_table`
+            ADD COLUMN `data_name` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '' COMMENT '数据源名称' AFTER `table_name`;
+
+        -- D09  设备日志
+        ALTER TABLE `iot_device_log`
+            CHANGE COLUMN `identity` `identify` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL COMMENT '标识符';
+
+        IF (SELECT COUNT(*) FROM fb_keep_d09) <> (SELECT COUNT(*) FROM iot_device_log) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D09: row count changed';
+        END IF;
+        IF EXISTS (
+                SELECT 1 FROM fb_keep_d09 a LEFT JOIN iot_device_log b ON a.`log_id` = b.`log_id`
+                 WHERE b.`log_id` IS NULL
+                    OR NOT (BINARY a.`log_id` <=> BINARY b.`log_id`)
+                    OR NOT (BINARY a.`identity` <=> BINARY b.`identify`)
+                    OR NOT (BINARY a.`model_name` <=> BINARY b.`model_name`)
+                    OR NOT (BINARY a.`log_type` <=> BINARY b.`log_type`)
+                    OR NOT (BINARY a.`log_value` <=> BINARY b.`log_value`)
+                    OR NOT (BINARY a.`device_id` <=> BINARY b.`device_id`)
+                    OR NOT (BINARY a.`device_name` <=> BINARY b.`device_name`)
+                    OR NOT (BINARY a.`serial_number` <=> BINARY b.`serial_number`)
+                    OR NOT (BINARY a.`is_monitor` <=> BINARY b.`is_monitor`)
+                    OR NOT (BINARY a.`mode` <=> BINARY b.`mode`)
+                    OR NOT (BINARY a.`user_id` <=> BINARY b.`user_id`)
+                    OR NOT (BINARY a.`user_name` <=> BINARY b.`user_name`)
+                    OR NOT (BINARY a.`tenant_id` <=> BINARY b.`tenant_id`)
+                    OR NOT (BINARY a.`tenant_name` <=> BINARY b.`tenant_name`)
+                    OR NOT (BINARY a.`create_by` <=> BINARY b.`create_by`)
+                    OR NOT (BINARY a.`create_time` <=> BINARY b.`create_time`)
+                    OR NOT (BINARY a.`remark` <=> BINARY b.`remark`)
+           ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D09: row, key or value changed; stop and reconcile';
+        END IF;
+        DROP TEMPORARY TABLE fb_keep_d09;
+
+        -- D10  历史事件只更名，不按设备或用户回填
+        ALTER TABLE `iot_event_log`
+            CHANGE COLUMN `identity` `identify` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL COMMENT '标识符';
+
+        IF (SELECT COUNT(*) FROM fb_keep_d10) <> (SELECT COUNT(*) FROM iot_event_log) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: row count changed';
+        END IF;
+        IF EXISTS (
+                SELECT 1 FROM fb_keep_d10 a LEFT JOIN iot_event_log b ON a.`log_id` = b.`log_id`
+                 WHERE b.`log_id` IS NULL
+                    OR NOT (BINARY a.`log_id` <=> BINARY b.`log_id`)
+                    OR NOT (BINARY a.`identity` <=> BINARY b.`identify`)
+                    OR NOT (BINARY a.`model_name` <=> BINARY b.`model_name`)
+                    OR NOT (BINARY a.`log_type` <=> BINARY b.`log_type`)
+                    OR NOT (BINARY a.`log_value` <=> BINARY b.`log_value`)
+                    OR NOT (BINARY a.`device_id` <=> BINARY b.`device_id`)
+                    OR NOT (BINARY a.`device_name` <=> BINARY b.`device_name`)
+                    OR NOT (BINARY a.`serial_number` <=> BINARY b.`serial_number`)
+                    OR NOT (BINARY a.`is_monitor` <=> BINARY b.`is_monitor`)
+                    OR NOT (BINARY a.`mode` <=> BINARY b.`mode`)
+                    OR NOT (BINARY a.`user_id` <=> BINARY b.`user_id`)
+                    OR NOT (BINARY a.`user_name` <=> BINARY b.`user_name`)
+                    OR NOT (BINARY a.`tenant_id` <=> BINARY b.`tenant_id`)
+                    OR NOT (BINARY a.`tenant_name` <=> BINARY b.`tenant_name`)
+                    OR NOT (BINARY a.`create_by` <=> BINARY b.`create_by`)
+                    OR NOT (BINARY a.`create_time` <=> BINARY b.`create_time`)
+                    OR NOT (BINARY a.`remark` <=> BINARY b.`remark`)
+           ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: row, key or value changed; stop and reconcile';
+        END IF;
+        DROP TEMPORARY TABLE fb_keep_d10;
+
+        -- D11  SIP 域
+        ALTER TABLE `sip_config`
+            CHANGE COLUMN `domain` `domain_alias` varchar(10) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT '服务器域';
+
+        IF (SELECT COUNT(*) FROM fb_keep_d11) <> (SELECT COUNT(*) FROM sip_config) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: row count changed';
+        END IF;
+        IF EXISTS (
+                SELECT 1 FROM fb_keep_d11 a LEFT JOIN sip_config b ON a.`id` = b.`id`
+                 WHERE b.`id` IS NULL
+                    OR NOT (BINARY a.`id` <=> BINARY b.`id`)
+                    OR NOT (BINARY a.`product_id` <=> BINARY b.`product_id`)
+                    OR NOT (BINARY a.`product_name` <=> BINARY b.`product_name`)
+                    OR NOT (BINARY a.`enabled` <=> BINARY b.`enabled`)
+                    OR NOT (BINARY a.`isdefault` <=> BINARY b.`isdefault`)
+                    OR NOT (BINARY a.`seniorSdp` <=> BINARY b.`seniorSdp`)
+                    OR NOT (BINARY a.`domain` <=> BINARY b.`domain_alias`)
+                    OR NOT (BINARY a.`server_sipid` <=> BINARY b.`server_sipid`)
+                    OR NOT (BINARY a.`ip` <=> BINARY b.`ip`)
+                    OR NOT (BINARY a.`port` <=> BINARY b.`port`)
+                    OR NOT (BINARY a.`del_flag` <=> BINARY b.`del_flag`)
+                    OR NOT (BINARY a.`create_by` <=> BINARY b.`create_by`)
+                    OR NOT (BINARY a.`create_time` <=> BINARY b.`create_time`)
+                    OR NOT (BINARY a.`update_by` <=> BINARY b.`update_by`)
+                    OR NOT (BINARY a.`update_time` <=> BINARY b.`update_time`)
+                    OR NOT (BINARY a.`remark` <=> BINARY b.`remark`)
+           ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: row, key or value changed; stop and reconcile';
+        END IF;
+        DROP TEMPORARY TABLE fb_keep_d11;
+
+        -- D12  设备四列同批更名
+        ALTER TABLE `sip_device`
+            CHANGE COLUMN `streamMode` `stream_mode` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT 'UDP' COMMENT '流模式',
+            CHANGE COLUMN `registerTime` `register_time` datetime NOT NULL COMMENT '注册时间',
+            CHANGE COLUMN `lastConnectTime` `last_connect_time` datetime NULL DEFAULT NULL COMMENT '最后上线时间',
+            CHANGE COLUMN `hostAddress` `host_address` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT NULL COMMENT '设备地址';
+
+        IF (SELECT COUNT(*) FROM fb_keep_d12) <> (SELECT COUNT(*) FROM sip_device) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D12: row count changed';
+        END IF;
+        IF EXISTS (
+                SELECT 1 FROM fb_keep_d12 a LEFT JOIN sip_device b ON a.`device_id` = b.`device_id`
+                 WHERE b.`device_id` IS NULL
+                    OR NOT (BINARY a.`device_id` <=> BINARY b.`device_id`)
+                    OR NOT (BINARY a.`product_id` <=> BINARY b.`product_id`)
+                    OR NOT (BINARY a.`product_name` <=> BINARY b.`product_name`)
+                    OR NOT (BINARY a.`device_sip_id` <=> BINARY b.`device_sip_id`)
+                    OR NOT (BINARY a.`device_name` <=> BINARY b.`device_name`)
+                    OR NOT (BINARY a.`manufacturer` <=> BINARY b.`manufacturer`)
+                    OR NOT (BINARY a.`model` <=> BINARY b.`model`)
+                    OR NOT (BINARY a.`firmware` <=> BINARY b.`firmware`)
+                    OR NOT (BINARY a.`transport` <=> BINARY b.`transport`)
+                    OR NOT (BINARY a.`streamMode` <=> BINARY b.`stream_mode`)
+                    OR NOT (BINARY a.`online` <=> BINARY b.`online`)
+                    OR NOT (BINARY a.`registerTime` <=> BINARY b.`register_time`)
+                    OR NOT (BINARY a.`lastConnectTime` <=> BINARY b.`last_connect_time`)
+                    OR NOT (BINARY a.`active_time` <=> BINARY b.`active_time`)
+                    OR NOT (BINARY a.`ip` <=> BINARY b.`ip`)
+                    OR NOT (BINARY a.`port` <=> BINARY b.`port`)
+                    OR NOT (BINARY a.`hostAddress` <=> BINARY b.`host_address`)
+                    OR NOT (BINARY a.`del_flag` <=> BINARY b.`del_flag`)
+                    OR NOT (BINARY a.`create_by` <=> BINARY b.`create_by`)
+                    OR NOT (BINARY a.`create_time` <=> BINARY b.`create_time`)
+                    OR NOT (BINARY a.`update_by` <=> BINARY b.`update_by`)
+                    OR NOT (BINARY a.`update_time` <=> BINARY b.`update_time`)
+                    OR NOT (BINARY a.`remark` <=> BINARY b.`remark`)
+           ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D12: row, key or value changed; stop and reconcile';
+        END IF;
+        DROP TEMPORARY TABLE fb_keep_d12;
+
+        -- D13  通道九列同批更名，保留历史租户默认定义
+        ALTER TABLE `sip_device_channel`
+            CHANGE COLUMN `cityCode` `city_code` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT '城市编码',
+            CHANGE COLUMN `civilCode` `civil_code` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT '行政区域',
+            CHANGE COLUMN `parentId` `parent_id` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT '父级id',
+            CHANGE COLUMN `ipAddress` `ip_address` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci NULL DEFAULT '' COMMENT '设备入网IP',
+            CHANGE COLUMN `PTZType` `ptz_type` bigint(20) NOT NULL DEFAULT 0 COMMENT 'PTZ类型',
+            CHANGE COLUMN `PTZTypeText` `ptz_type_text` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT 'PTZ类型描述字符串',
+            CHANGE COLUMN `streamId` `stream_id` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL DEFAULT '' COMMENT '流媒体ID',
+            CHANGE COLUMN `subCount` `sub_count` bigint(20) NOT NULL DEFAULT 0 COMMENT '子设备数',
+            CHANGE COLUMN `hasAudio` `has_audio` tinyint(1) NOT NULL DEFAULT 1 COMMENT '是否含有音频（1-有, 0-没有）';
+
+        IF (SELECT COUNT(*) FROM fb_keep_d13) <> (SELECT COUNT(*) FROM sip_device_channel) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D13: row count changed';
+        END IF;
+        IF EXISTS (
+                SELECT 1 FROM fb_keep_d13 a LEFT JOIN sip_device_channel b ON a.`id` = b.`id` AND a.`device_sip_id` = b.`device_sip_id`
+                 WHERE b.`id` IS NULL
+                    OR NOT (BINARY a.`id` <=> BINARY b.`id`)
+                    OR NOT (BINARY a.`tenant_id` <=> BINARY b.`tenant_id`)
+                    OR NOT (BINARY a.`tenant_name` <=> BINARY b.`tenant_name`)
+                    OR NOT (BINARY a.`product_id` <=> BINARY b.`product_id`)
+                    OR NOT (BINARY a.`product_name` <=> BINARY b.`product_name`)
+                    OR NOT (BINARY a.`user_id` <=> BINARY b.`user_id`)
+                    OR NOT (BINARY a.`user_name` <=> BINARY b.`user_name`)
+                    OR NOT (BINARY a.`device_sip_id` <=> BINARY b.`device_sip_id`)
+                    OR NOT (BINARY a.`channel_sip_id` <=> BINARY b.`channel_sip_id`)
+                    OR NOT (BINARY a.`channel_name` <=> BINARY b.`channel_name`)
+                    OR NOT (BINARY a.`register_time` <=> BINARY b.`register_time`)
+                    OR NOT (BINARY a.`device_type` <=> BINARY b.`device_type`)
+                    OR NOT (BINARY a.`channel_type` <=> BINARY b.`channel_type`)
+                    OR NOT (BINARY a.`cityCode` <=> BINARY b.`city_code`)
+                    OR NOT (BINARY a.`civilCode` <=> BINARY b.`civil_code`)
+                    OR NOT (BINARY a.`manufacture` <=> BINARY b.`manufacture`)
+                    OR NOT (BINARY a.`model` <=> BINARY b.`model`)
+                    OR NOT (BINARY a.`owner` <=> BINARY b.`owner`)
+                    OR NOT (BINARY a.`block` <=> BINARY b.`block`)
+                    OR NOT (BINARY a.`address` <=> BINARY b.`address`)
+                    OR NOT (BINARY a.`parentId` <=> BINARY b.`parent_id`)
+                    OR NOT (BINARY a.`ipAddress` <=> BINARY b.`ip_address`)
+                    OR NOT (BINARY a.`port` <=> BINARY b.`port`)
+                    OR NOT (BINARY a.`PTZType` <=> BINARY b.`ptz_type`)
+                    OR NOT (BINARY a.`PTZTypeText` <=> BINARY b.`ptz_type_text`)
+                    OR NOT (BINARY a.`status` <=> BINARY b.`status`)
+                    OR NOT (BINARY a.`longitude` <=> BINARY b.`longitude`)
+                    OR NOT (BINARY a.`latitude` <=> BINARY b.`latitude`)
+                    OR NOT (BINARY a.`streamId` <=> BINARY b.`stream_id`)
+                    OR NOT (BINARY a.`subCount` <=> BINARY b.`sub_count`)
+                    OR NOT (BINARY a.`parental` <=> BINARY b.`parental`)
+                    OR NOT (BINARY a.`hasAudio` <=> BINARY b.`has_audio`)
+                    OR NOT (BINARY a.`del_flag` <=> BINARY b.`del_flag`)
+                    OR NOT (BINARY a.`create_by` <=> BINARY b.`create_by`)
+                    OR NOT (BINARY a.`create_time` <=> BINARY b.`create_time`)
+                    OR NOT (BINARY a.`update_by` <=> BINARY b.`update_by`)
+                    OR NOT (BINARY a.`update_time` <=> BINARY b.`update_time`)
+                    OR NOT (BINARY a.`remark` <=> BINARY b.`remark`)
+           ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D13: row, key or value changed; stop and reconcile';
+        END IF;
+        DROP TEMPORARY TABLE fb_keep_d13;
+
+        -- D14  新增耗时和三个索引，历史零值不代表实测耗时
+        ALTER TABLE `sys_oper_log`
+            ADD COLUMN `cost_time` bigint(20) NULL DEFAULT 0 COMMENT '消耗时间' AFTER `oper_time`,
+            ADD INDEX `idx_sys_oper_log_bt`(`business_type`) USING BTREE,
+            ADD INDEX `idx_sys_oper_log_s`(`status`) USING BTREE,
+            ADD INDEX `idx_sys_oper_log_ot`(`oper_time`) USING BTREE;
+
+    END IF;
+
+    -- T01 在此停止租户定义变更。标签仍保留原默认 1，维护版无默认，不执行补数或改默认。
+    -- 未取得所有写入方、历史归属与遗漏租户行为的验证证据前禁止切换。
+    IF NOT v_done THEN
+-- A01 普通存量用户保持 N 和空修订。禁止从密码、用户名或角色反推阶段。
+ALTER TABLE `sys_user`
+  ADD COLUMN `bootstrap_phase` char(1) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'N' AFTER `remark`,
+  ADD COLUMN `bootstrap_revision` tinyint unsigned NULL DEFAULT NULL AFTER `bootstrap_phase`;
+
+    -- X01 仅为外置日志预留同库待投递记录。该表不表示外置服务已经接通。
+    IF v_external THEN
+CREATE TABLE `iot_sip_online_outbox` (
+  `delivery_id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `destination` varchar(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `phase` char(1) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'P',
+  `ticket` varchar(36) CHARACTER SET ascii COLLATE ascii_bin NULL DEFAULT NULL,
+  `device_id` bigint(20) NOT NULL,
+  `device_name` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
+  `serial_number` varchar(64) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
+  `user_id` bigint(20) NOT NULL,
+  `user_name` varchar(30) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
+  `tenant_id` bigint(20) NOT NULL,
+  `tenant_name` varchar(30) CHARACTER SET utf8 COLLATE utf8_general_ci NOT NULL,
+  `occurred_at` datetime(3) NOT NULL,
+  PRIMARY KEY (`delivery_id`) USING BTREE,
+  UNIQUE INDEX `uk_sip_ticket`(`ticket`) USING BTREE,
+  INDEX `idx_sip_pending`(`destination`,`phase`,`delivery_id`) USING BTREE,
+  INDEX `idx_sip_pending_device`(`destination`,`phase`,`device_id`,`delivery_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci;
+    END IF;
+        CALL fb300_guards('install', TRUE, v_external);
+        CALL fb300_check_shape(v_tag, TRUE, v_external);
+        IF EXISTS (SELECT 1 FROM sys_user WHERE bootstrap_phase <> 'N' OR bootstrap_revision IS NOT NULL) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A01: unexpected bootstrap migration';
+        END IF;
+    END IF;
+
+    IF v_tag AND NOT v_done THEN
+        -- L01 / L02 只有完整标签新建的目录可写，目标表必须仍为空。
+        START TRANSACTION;
+        IF EXISTS (SELECT 1 FROM app_language) OR EXISTS (SELECT 1 FROM sys_dict_type_translate)
+           OR EXISTS (SELECT 1 FROM sys_dict_data_translate) OR EXISTS (SELECT 1 FROM sys_menu_translate) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected catalog rows after DDL';
+        END IF;
+        INSERT INTO `app_language` (`language`, `lang_name`, `country`, `time_zone`) VALUES
+        ('zh-CN', '简体中文', '中国', NULL),
+        ('en-US', 'English', '欧美', 'UTC');
+        IF ROW_COUNT() <> 2 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: unexpected language delta';
+        END IF;
+
+        -- S01  只写本次核定缺集，禁止覆盖。
+        SELECT COUNT(*) INTO v_delta FROM fb_map_1 m
+          LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
+        INSERT INTO sys_dict_type_translate (id, zh_cn, en_us)
+        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_1 m
+          LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
+        IF ROW_COUNT() <> v_delta THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: unexpected translation delta';
+        END IF;
+
+        -- S02  只写本次核定缺集，禁止覆盖。
+        SELECT COUNT(*) INTO v_delta FROM fb_map_2 m
+          LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
+        INSERT INTO sys_dict_data_translate (id, zh_cn, en_us)
+        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_2 m
+          LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
+        IF ROW_COUNT() <> v_delta THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: unexpected translation delta';
+        END IF;
+
+        -- S03  只写本次核定缺集，禁止覆盖。
+        SELECT COUNT(*) INTO v_delta FROM fb_map_3 m
+          LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
+        INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_3 m
+          LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
+        IF ROW_COUNT() <> v_delta THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: unexpected translation delta';
+        END IF;
+
+        IF EXISTS (SELECT 1 FROM app_language
+               WHERE language IS NULL OR TRIM(language) = ''
+                  OR (LOWER(TRIM(language)) IN ('zh-cn','en-us') AND BINARY language NOT IN ('zh-CN','en-US')))
+           OR EXISTS (SELECT 1 FROM app_language GROUP BY LOWER(TRIM(language)) HAVING COUNT(*) > 1)
+           OR (SELECT COUNT(*) FROM app_language WHERE BINARY language IN ('zh-CN','en-US')) <> 2 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: missing or ambiguous language codes';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_1 m LEFT JOIN sys_dict_type_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_dict_type_translate t LEFT JOIN sys_dict_type p ON p.dict_id = t.id WHERE p.dict_id IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing, orphaned or conflicting translation';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_2 m LEFT JOIN sys_dict_data_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_dict_data_translate t LEFT JOIN sys_dict_data p ON p.dict_code = t.id WHERE p.dict_code IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing, orphaned or conflicting translation';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM fb_map_3 m LEFT JOIN sys_menu_translate t ON t.id = m.id
+             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+        ) OR EXISTS (
+            SELECT 1 FROM sys_menu_translate t LEFT JOIN sys_menu p ON p.menu_id = t.id WHERE p.menu_id IS NULL
+        ) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing, orphaned or conflicting translation';
+        END IF;
+        COMMIT;
+    END IF;
+
+    DROP TEMPORARY TABLE fb_map_1;
+    DROP TEMPORARY TABLE fb_map_2;
+    DROP TEMPORARY TABLE fb_map_3;
+
+    SELECT 'FIRST_CHANGE_HOLD' AS bootstrap_gate, 'SCHEDULE_REVIEW_REQUIRED' AS schedule_gate,
+           IF(v_external, 'DELIVERY_FROZEN_NO_RETRY', 'MYSQL') AS event_gate,
+           IF(v_tag, 'T01_HOLD_DEFAULT_RETAINED', 'NO_TENANT_DEFAULT') AS tenant_gate,
+           IF(v_done, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;
+END$$
+DELIMITER ;
+
+CALL fb300_upgrade();
+DROP PROCEDURE fb300_upgrade;
+DROP PROCEDURE fb300_check_shape;
+DROP PROCEDURE fb300_guards;
+DROP PROCEDURE fb300_server;

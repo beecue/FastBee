@@ -2,7 +2,6 @@ package com.fastbee.security;
 
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.common.core.domain.model.LoginUser;
-import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.data.controller.translate.AppLanguageController;
 import com.fastbee.data.controller.translate.AppPreferencesController;
@@ -46,10 +45,6 @@ public class R26LanguagePreferenceTest {
         login.getUser().setUserName("fixture");
         AppLanguageController language = new AppLanguageController();
         AppPreferencesController preference = new AppPreferencesController();
-        RedisCache cache = mock(RedisCache.class);
-        when(cache.getCacheObject(anyString())).thenReturn(login);
-        ReflectionTestUtils.setField(language, "redisCache", cache);
-        ReflectionTestUtils.setField(preference, "redisCache", cache);
         ReflectionTestUtils.setField(language, "appLanguageService", languages);
         ReflectionTestUtils.setField(preference, "appPreferencesService", preferences);
         ReflectionTestUtils.setField(preference, "tokenService", tokens);

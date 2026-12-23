@@ -4,6 +4,9 @@ import java.util.List;
 import jakarta.servlet.http.HttpServletResponse;
 
 import com.fastbee.iot.domain.EventLog;
+import com.fastbee.data.acl.IotDataAccessGuard;
+import com.fastbee.iot.model.EventLogScope;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +40,23 @@ public class EventLogController extends BaseController
 {
     @Autowired
     private IEventLogService eventLogService;
+    @Autowired
+    private IotDataAccessGuard dataAccessGuard;
+
+    private List<EventLog> readEvents(EventLog query, boolean page) {
+        try {
+            EventLogScope scope = dataAccessGuard.visibleEventDevices(query.getDeviceId());
+            if (scope != null && scope.isEmpty()) {
+                return List.of();
+            }
+            if (page) {
+                startPage();
+            }
+            return eventLogService.selectEventLogList(query, scope);
+        } finally {
+            clearPage();
+        }
+    }
 
     /**
      * 查询事件日志列表
@@ -46,9 +66,7 @@ public class EventLogController extends BaseController
     @GetMapping("/list")
     public TableDataInfo list(EventLog eventLog)
     {
-        startPage();
-        List<EventLog> list = eventLogService.selectEventLogList(eventLog);
-        return getDataTable(list);
+        return getDataTable(readEvents(eventLog, true));
     }
 
     /**
@@ -60,7 +78,7 @@ public class EventLogController extends BaseController
     @PostMapping("/export")
     public void export(HttpServletResponse response, EventLog eventLog)
     {
-        List<EventLog> list = eventLogService.selectEventLogList(eventLog);
+        List<EventLog> list = readEvents(eventLog, false);
         ExcelUtil<EventLog> util = new ExcelUtil<EventLog>(EventLog.class);
         util.exportExcel(response, list, "事件日志数据");
     }
@@ -71,9 +89,12 @@ public class EventLogController extends BaseController
     @Operation(summary = "获取事件日志详细信息")
     @SaCheckPermission("iot:event:query")
     @GetMapping(value = "/{logId}")
-    public AjaxResult getInfo(@PathVariable("logId") Long logId)
+    public AjaxResult getInfo(@PathVariable("logId") Long logId,
+                              @RequestParam(value = "deviceId", required = false) Long deviceId)
     {
-        return success(eventLogService.selectEventLogByLogId(logId));
+        EventLogScope scope = dataAccessGuard.visibleEventDevices(deviceId);
+        EventLog row = scope != null && scope.isEmpty() ? null : eventLogService.selectEventLogByLogId(logId, scope);
+        return success(row);
     }
 
     /**

@@ -9,7 +9,8 @@ networks:
 
 services:
   mysql:
-    image: mysql:5.7
+    # 新空卷按 5.7.35 或 8.0.16 分别核准。初始化目录须为空，使用独占连接提供脚本变量。
+    image: "mysql:${FASTBEE_MYSQL_VERSION:?Set the approved MySQL patch version}"
     container_name: mysql
     ports:
       - 3306:3306
@@ -48,7 +49,7 @@ services:
     command: [ '-- requirepass iot@admin123', '-- appendonly yes' ]
 
   java:
-    image: openjdk:8-jre
+    image: ${FASTBEE_JAVA21_IMAGE:?set reviewed Java 21 image by digest}
     container_name: java
     ports:
       - 8080:8080

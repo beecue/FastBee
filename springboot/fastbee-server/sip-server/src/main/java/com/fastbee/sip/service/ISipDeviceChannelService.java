@@ -14,6 +14,8 @@ import java.util.List;
 public interface ISipDeviceChannelService
 {
     public void updateChannel(String deviceId, SipDeviceChannel channel);
+
+    void updateCatalog(String deviceId, Long registeredProduct, List<SipDeviceChannel> items);
     /**
      * 查询监控设备通道信息
      *
@@ -50,6 +52,10 @@ public interface ISipDeviceChannelService
      */
     public int updateSipDeviceChannel(SipDeviceChannel sipDeviceChannel);
     public int updateSipDeviceChannelStatus(String ChannelId, Integer status);
+
+    /** 每台独立复核并回报设备、通道及事务完成情况。 */
+    SipOfflineBatch.Outcome markExpiredChannels(com.fastbee.sip.domain.SipDevice observed, int timeout,
+                                                SipOfflineBatch.Attempt attempt);
 
     /**
      * 批量删除监控设备通道信息

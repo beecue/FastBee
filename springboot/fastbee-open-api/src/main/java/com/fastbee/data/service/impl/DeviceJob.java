@@ -8,10 +8,8 @@ import com.fastbee.iot.model.DeviceStatusVO;
 import com.fastbee.iot.service.IDeviceService;
 import com.fastbee.mq.service.IMqttMessagePublish;
 import com.fastbee.mqtt.manager.SessionManger;
-import com.fastbee.sip.domain.SipDevice;
-import com.fastbee.sip.domain.SipDeviceChannel;
-import com.fastbee.sip.enums.DeviceChannelStatus;
-import com.fastbee.sip.mapper.SipDeviceChannelMapper;
+import com.fastbee.sip.service.SipOfflineBatch;
+import com.fastbee.sip.service.ISipDeviceChannelService;
 import com.fastbee.sip.mapper.SipDeviceMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +32,7 @@ public class DeviceJob {
     private SipDeviceMapper sipDeviceMapper;
 
     @Autowired
-    private SipDeviceChannelMapper sipDeviceChannelMapper;
+    private ISipDeviceChannelService channelService;
 
     @Resource
     private IMqttMessagePublish mqttMessagePublish;
@@ -42,24 +40,12 @@ public class DeviceJob {
     private Boolean enabled = true;
 
     public void updateSipDeviceOnlineStatus(Integer timeout) {
-        String checkTimeCondition = DataBaseHelper.checkTime(timeout);
-        List<SipDevice> devs = sipDeviceMapper.selectOfflineSipDevice(checkTimeCondition);
-        devs.forEach(item -> {
-            if (!Objects.equals(item.getDeviceSipId(), "")) {
-                //更新iot设备状态
-                Device dev = deviceService.selectDeviceBySerialNumber(item.getDeviceSipId());
-                if (dev != null && dev.getStatus() == 3) {
-                    log.warn("定时任务：=>设备:{} 已经下线，设备超过{}秒没上线！", item.getDeviceSipId(), timeout);
-                    dev.setStatus(4);
-                    deviceService.updateDeviceStatusAndLocation(dev, "");
-                }
-                //更新通道状态
-                List<SipDeviceChannel> channels = sipDeviceChannelMapper.selectSipDeviceChannelByDeviceSipId(item.getDeviceSipId());
-                channels.forEach(citem -> {
-                    citem.setStatus(DeviceChannelStatus.offline.getValue());
-                    sipDeviceChannelMapper.updateSipDeviceChannel(citem);
-                });
+        SipOfflineBatch.check(timeout, channelService, () -> {
+            String checkTimeCondition = DataBaseHelper.checkTime(timeout);
+            if (checkTimeCondition == null || checkTimeCondition.isBlank()) {
+                throw new IllegalStateException("SIP 离线检查缺少时间条件");
             }
+            return sipDeviceMapper.selectOfflineSipDevice(checkTimeCondition);
         });
     }
 

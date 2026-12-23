@@ -44,6 +44,7 @@ public class CatalogHandler extends ReqAbstractHandler implements InitializingBe
                 return;
             }
             Iterator<Element> deviceListIterator = deviceListElement.elementIterator();
+            java.util.List<SipDeviceChannel> batch = new java.util.ArrayList<>();
             //List<SipDeviceChannel> channels = new ArrayList<>();
             if (deviceListIterator != null) {
                 // 遍历DeviceList
@@ -53,12 +54,12 @@ public class CatalogHandler extends ReqAbstractHandler implements InitializingBe
                     Element channelDeviceElement = itemDevice.element("DeviceID");
                     if (channelDeviceElement == null) {
                         log.warn("缺少 DeviceID");
-                        continue;
+                        return;
                     }
                     String channelId = channelDeviceElement.getTextTrim();
                     if (ObjectUtils.isEmpty(channelId)) {
                         log.warn("缺少 DeviceID");
-                        continue;
+                        return;
                     }
                     //Status
                     Element statusElement = itemDevice.element("Status");
@@ -123,7 +124,7 @@ public class CatalogHandler extends ReqAbstractHandler implements InitializingBe
                         // 行政区划其他字段没必要识别了，默认在线即可
                         deviceChannel.setStatus(1);
                         deviceChannel.setParental(1);
-                        sipDeviceChannelService.updateChannel(device.getDeviceSipId(), deviceChannel);
+                        batch.add(deviceChannel);
                         continue;
                     }
                     //parentID
@@ -191,15 +192,20 @@ public class CatalogHandler extends ReqAbstractHandler implements InitializingBe
                     }
 
                     //更新到数据库
-                    sipDeviceChannelService.updateChannel(device.getDeviceSipId(), deviceChannel);
+                    batch.add(deviceChannel);
                     //channels.add(deviceChannel);
                 }
                 // 发布设备property到emqx
                 //mqttService.publishChannelsProperty(device.getDeviceSipId(),channels);
                 // 回复200 OK
+                if (!batch.isEmpty()) {
+                    sipDeviceChannelService.updateCatalog(device.getDeviceSipId(), device.getProductId(), batch);
+                }
                 responseAck(evt);
             }
 
+        } catch (com.fastbee.common.exception.ServiceException | org.springframework.dao.DataAccessException rejected) {
+            log.warn("目录未完成，未发送成功回执");
         } catch (ParseException | SipException | InvalidArgumentException | DocumentException | SAXException e) {
             e.printStackTrace();
         }

@@ -77,6 +77,7 @@ public class R38ControllerI18nTest {
 
     private void prepare(SceneController scene) {
         TokenService tokens = new TokenService();
+        TestSaToken.useOrdinaryAccount(tokens);
         SysPermissionService permissions = new SysPermissionService();
         ReflectionTestUtils.setField(permissions, "menuService", menus);
         ReflectionTestUtils.setField(tokens, "userService", users);

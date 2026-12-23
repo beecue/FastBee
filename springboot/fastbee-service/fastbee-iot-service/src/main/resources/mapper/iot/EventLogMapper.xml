@@ -28,35 +28,65 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         select log_id, identify, model_name, log_type, log_value, device_id, device_name, serial_number, is_monitor, mode, user_id, user_name, tenant_id, tenant_name, create_by, create_time, remark from iot_event_log
     </sql>
 
-    <select id="selectEventLogList" parameterType="com.fastbee.iot.domain.EventLog" resultMap="EventLogResult">
+    <!-- 服务端范围先于分页与计数生效。编号只过滤原文，不推导归属。 -->
+    <sql id="eventScope">
+        <if test="scope != null">
+            <choose>
+                <when test="scope.deviceIds.size > 0">
+                    and device_id &gt; 0 and device_id in
+                    <foreach collection="scope.deviceIds" item="id" open="(" separator="," close=")">
+                        #{id}
+                    </foreach>
+                    and exists (
+                        select 1 from iot_device d
+                        where d.device_id = iot_event_log.device_id and (d.del_flag is null or d.del_flag != '2')
+                        <if test="scope.viewerId != null">
+                            and (d.user_id = #{scope.viewerId} or d.tenant_id = #{scope.viewerId}
+                                or exists (
+                                    select 1 from iot_device_user u
+                                    where u.device_id = d.device_id and u.user_id = #{scope.viewerId}
+                                      and u.is_owner = 0 and (u.del_flag is null or u.del_flag != '2')
+                                      and find_in_set(binary 'log', binary u.perms) &gt; 0
+                                ))
+                        </if>
+                    )
+                </when>
+                <otherwise>and 1 = 0</otherwise>
+            </choose>
+        </if>
+    </sql>
+
+    <select id="selectEventLogList" resultMap="EventLogResult">
         <include refid="selectEventLogVo"/>
-        <where>  
-            <if test="identify != null  and identify != ''"> and identify = #{identify}</if>
-            <if test="modelName != null  and modelName != ''"> and model_name like concat('%', #{modelName}, '%')</if>
-            <if test="logType != null "> and log_type = #{logType}</if>
-            <if test="logValue != null  and logValue != ''"> and log_value = #{logValue}</if>
-            <if test="deviceId != null "> and device_id = #{deviceId}</if>
-            <if test="deviceName != null  and deviceName != ''"> and device_name like concat('%', #{deviceName}, '%')</if>
-            <if test="serialNumber != null  and serialNumber != ''"> and serial_number = #{serialNumber}</if>
-            <if test="isMonitor != null "> and is_monitor = #{isMonitor}</if>
-            <if test="mode != null "> and mode = #{mode}</if>
-            <if test="userId != null "> and user_id = #{userId}</if>
-            <if test="userName != null  and userName != ''"> and user_name like concat('%', #{userName}, '%')</if>
-            <if test="tenantId != null "> and tenant_id = #{tenantId}</if>
-            <if test="tenantName != null  and tenantName != ''"> and tenant_name like concat('%', #{tenantName}, '%')</if>
-            <if test="params.beginTime != null and params.beginTime != ''"><!-- 开始时间检索 -->
-                and date_format(create_time,'%y%m%d') &gt;= date_format(#{params.beginTime},'%y%m%d')
+        <where>
+            <include refid="eventScope"/>
+            <if test="eventLog.identify != null  and eventLog.identify != ''"> and identify = #{eventLog.identify}</if>
+            <if test="eventLog.modelName != null  and eventLog.modelName != ''"> and model_name like concat('%', #{eventLog.modelName}, '%')</if>
+            <if test="eventLog.logType != null "> and log_type = #{eventLog.logType}</if>
+            <if test="eventLog.logValue != null  and eventLog.logValue != ''"> and log_value = #{eventLog.logValue}</if>
+            <if test="eventLog.deviceId != null "> and device_id = #{eventLog.deviceId}</if>
+            <if test="eventLog.deviceName != null  and eventLog.deviceName != ''"> and device_name like concat('%', #{eventLog.deviceName}, '%')</if>
+            <if test="eventLog.serialNumber != null  and eventLog.serialNumber != ''"> and serial_number = #{eventLog.serialNumber}</if>
+            <if test="eventLog.isMonitor != null "> and is_monitor = #{eventLog.isMonitor}</if>
+            <if test="eventLog.mode != null "> and mode = #{eventLog.mode}</if>
+            <if test="eventLog.userId != null "> and user_id = #{eventLog.userId}</if>
+            <if test="eventLog.userName != null  and eventLog.userName != ''"> and user_name like concat('%', #{eventLog.userName}, '%')</if>
+            <if test="eventLog.tenantId != null "> and tenant_id = #{eventLog.tenantId}</if>
+            <if test="eventLog.tenantName != null  and eventLog.tenantName != ''"> and tenant_name like concat('%', #{eventLog.tenantName}, '%')</if>
+            <if test="eventLog.params.beginTime != null and eventLog.params.beginTime != ''"><!-- 开始时间检索 -->
+                and date_format(create_time,'%y%m%d') &gt;= date_format(#{eventLog.params.beginTime},'%y%m%d')
             </if>
-            <if test="params.endTime != null and params.endTime != ''"><!-- 结束时间检索 -->
-                and date_format(create_time,'%y%m%d') &lt;= date_format(#{params.endTime},'%y%m%d')
+            <if test="eventLog.params.endTime != null and eventLog.params.endTime != ''"><!-- 结束时间检索 -->
+                and date_format(create_time,'%y%m%d') &lt;= date_format(#{eventLog.params.endTime},'%y%m%d')
             </if>
         </where>
-        order by create_time DESC
+        order by create_time DESC, log_id DESC
     </select>
     
-    <select id="selectEventLogByLogId" parameterType="Long" resultMap="EventLogResult">
+    <select id="selectEventLogByLogId" resultMap="EventLogResult">
         <include refid="selectEventLogVo"/>
         where log_id = #{logId}
+        <include refid="eventScope"/>
     </select>
         
     <insert id="insertEventLog" parameterType="com.fastbee.iot.domain.EventLog" useGeneratedKeys="true" keyProperty="logId">

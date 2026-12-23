@@ -155,6 +155,7 @@ public class SecurityRegressionTest {
     }
     @Test public void passwordChangeRejectsAnotherDefaultAndRefreshesState() throws Exception {
         login.setNeedChangePwd(true); SysProfileController controller=new SysProfileController(); TokenService tokens=mock(TokenService.class);
+        TestSaToken.useOrdinaryAccount(controller);
         field(controller,"userService",users); field(controller,"tokenService",tokens);
         Map<String,String> input=new HashMap<>(); input.put("oldPassword","SecurityTestPassword!"); input.put("newPassword","123456");
         assertNotEquals(200,controller.updatePwd(input).get("code")); verify(users,never()).resetUserPwd(anyString(),anyString());
@@ -175,6 +176,7 @@ public class SecurityRegressionTest {
         SysUser current=new SysUser(); current.setUserId(42L); current.setStatus("0"); current.setDelFlag("0"); current.setPassword(HASH);
         when(users.selectUserById(42L)).thenReturn(current);
         SysProfileController controller=new SysProfileController(); field(controller,"userService",users); field(controller,"tokenService",mock(TokenService.class));
+        TestSaToken.useOrdinaryAccount(controller);
         Map<String,String> input=new HashMap<>(); input.put("oldPassword","admin123"); input.put("newPassword","AttackerReplacement!");
         org.springframework.context.support.StaticMessageSource messages=new org.springframework.context.support.StaticMessageSource();
         messages.addMessage("user.update.failed.password.wrong",org.springframework.context.i18n.LocaleContextHolder.getLocale(),"Old password does not match");

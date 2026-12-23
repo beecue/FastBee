@@ -3,6 +3,8 @@ package com.fastbee.iot.mapper;
 import java.util.List;
 
 import com.fastbee.common.core.domain.entity.SysUser;
+import com.fastbee.iot.domain.Device;
+import com.fastbee.iot.domain.Product;
 import com.fastbee.iot.domain.DeviceUser;
 import com.fastbee.iot.model.UserIdDeviceIdModel;
 import org.apache.ibatis.annotations.Param;
@@ -17,6 +19,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface DeviceUserMapper 
 {
+    /** 包含失效行，由调用方明确拒绝缺失、冲突和歧义。 */
+    List<DeviceUser> lockDeviceOwners(@Param("id") Long id);
+
+    int moveOwnerTenant(@Param("before") Device before, @Param("target") Product target);
+
     /**
      * 查询设备用户
      * 

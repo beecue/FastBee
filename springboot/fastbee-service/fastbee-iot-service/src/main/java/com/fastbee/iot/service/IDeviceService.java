@@ -161,6 +161,15 @@ public interface IDeviceService
      */
     public int updateDeviceStatusAndLocation(Device device,String ipAddress);
 
+    /** 仅供已锁定并复核过期的 SIP 设备传播状态，返回原传播影响行数。 */
+    int expireSipDevice(Device device);
+
+    /** SIP 应答后核对所读目标。返回成功才可继续目录；与通用网关传播分开。 */
+    boolean confirmSipRegistration(Device observed, String ipAddress);
+
+    /** 仅事务外调用。设备为空时供受控后台补发已提交的待发记录，无 HTTP 入口。 */
+    void dispatchPendingSipOnline(Long deviceId);
+
     /**
      * 更新设备状态
      * @param device 设备

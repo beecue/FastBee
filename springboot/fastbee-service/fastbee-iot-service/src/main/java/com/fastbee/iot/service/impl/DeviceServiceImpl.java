@@ -41,6 +41,14 @@ import com.fastbee.iot.security.IotCredentialAccess;
 import com.fastbee.iot.service.*;
 import com.fastbee.iot.service.cache.IDeviceCache;
 import com.fastbee.iot.tsdb.service.ILogService;
+import com.fastbee.iot.tsdb.service.impl.MySqlLogServiceImpl;
+import com.fastbee.iot.tsdb.service.impl.TdengineLogServiceImpl;
+import com.fastbee.iot.tsdb.service.impl.IotDbLogService;
+import com.fastbee.iot.tsdb.service.impl.InfluxLogService;
+import com.baomidou.dynamic.datasource.tx.DsPropagation;
+import com.baomidou.dynamic.datasource.tx.TransactionContext;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import com.fastbee.system.service.ISysUserService;
 import org.quartz.SchedulerException;
 import org.slf4j.Logger;
@@ -692,6 +700,9 @@ public class DeviceServiceImpl implements IDeviceService {
 
         // 设置租户
         Product product = requireAvailableProduct(device.getProductId(), sysUser);
+        product = checkRegistration(device.getSerialNumber(), product, sysUser, sysUser.getUserId(), null, true,
+                deviceMapper.lockSipBindings(device.getSerialNumber()));
+        device.setDelFlag("0");
         device.setTenantId(product.getTenantId());
         device.setTenantName(product.getTenantName());
         device.setProductName(product.getProductName());
@@ -701,7 +712,7 @@ public class DeviceServiceImpl implements IDeviceService {
         device.setNetworkIp(user.getLoginIp());
         //setLocation(user.getLoginIp(), device);
 
-        deviceMapper.insertDevice(device);
+        requireDeviceWrite(deviceMapper.insertDevice(device) == 1 && device.getDeviceId() != null && device.getDeviceId() > 0);
         // 添加设备用户
         DeviceUser deviceUser = new DeviceUser();
         deviceUser.setUserId(sysUser.getUserId());
@@ -713,7 +724,7 @@ public class DeviceServiceImpl implements IDeviceService {
         deviceUser.setTenantName(product.getTenantName());
         deviceUser.setIsOwner(1);
         deviceUser.setCreateTime(DateUtils.getNowDate());
-        int result = deviceUserMapper.insertDeviceUser(deviceUser);
+        requireDeviceWrite(deviceUserMapper.insertDeviceUser(deviceUser) == 1);
 
         // redis缓存设备默认状态（物模型值）
         cacheDeviceStatus(device.getProductId(), device.getSerialNumber());
@@ -831,6 +842,9 @@ public class DeviceServiceImpl implements IDeviceService {
             log.error("自动添加设备时，根据产品ID查找不到对应产品");
             return 0;
         }
+        // 认证自动建档也不可占用其他用户、产品或租户已预留的编号。
+        product = checkRegistration(serialNumber, product, user, userId, null, false,
+                deviceMapper.lockSipBindings(serialNumber));
         int random = (int) (Math.random() * (90)) + 10;
         device.setDeviceName(product.getProductName() + random);
         device.setTenantId(product.getTenantId());
@@ -838,7 +852,7 @@ public class DeviceServiceImpl implements IDeviceService {
         device.setImgUrl(product.getImgUrl());
         device.setProductId(product.getProductId());
         device.setProductName(product.getProductName());
-        deviceMapper.insertDevice(device);
+        requireDeviceWrite(deviceMapper.insertDevice(device) == 1 && device.getDeviceId() != null && device.getDeviceId() > 0);
 
         // 缓存设备状态
         cacheDeviceStatus(device.getProductId(), device.getSerialNumber());
@@ -853,7 +867,8 @@ public class DeviceServiceImpl implements IDeviceService {
         deviceUser.setTenantId(product.getTenantId());
         deviceUser.setTenantName(product.getTenantName());
         deviceUser.setIsOwner(1);
-        return deviceUserMapper.insertDeviceUser(deviceUser);
+        requireDeviceWrite(deviceUserMapper.insertDeviceUser(deviceUser) == 1);
+        return 1;
     }
 
     /**
@@ -907,11 +922,15 @@ public class DeviceServiceImpl implements IDeviceService {
      * @return 结果
      */
     @Override
+    @DSTransactional
     public AjaxResult updateDevice(Device device) {
         // 设备编号唯一检查
         Device oldDevice = deviceMapper.selectDeviceByDeviceId(device.getDeviceId());
         if (oldDevice == null) {
             throw new ServiceException(MessageUtils.message("r09.device.missing"));
+        }
+        if (device.getSerialNumber() == null || device.getSerialNumber().isBlank()) {
+            device.setSerialNumber(oldDevice.getSerialNumber());
         }
         if (!oldDevice.getSerialNumber().equals(device.getSerialNumber())) {
             Device existDevice = deviceMapper.selectDeviceBySerialNumber(device.getSerialNumber());
@@ -926,32 +945,115 @@ public class DeviceServiceImpl implements IDeviceService {
         device.setUserName(null);
         device.setTenantId(null);
         device.setTenantName(null);
-        boolean inactive = Integer.valueOf(1).equals(device.getStatus());
-        Long productId = device.getProductId();
-        if (inactive && productId != null && !productId.equals(oldDevice.getProductId())) {
+        // 重新锁定当前设备。请求中的未激活状态不能赋予修改标识或产品的权限。
+        Device locked = deviceMapper.lockDeviceForEdit(device.getDeviceId());
+        requireDeviceWrite(locked != null && Objects.equals(locked.getSerialNumber(), oldDevice.getSerialNumber())
+                && Objects.equals(locked.getProductId(), oldDevice.getProductId())
+                && Objects.equals(locked.getUserId(), oldDevice.getUserId())
+                && Objects.equals(locked.getTenantId(), oldDevice.getTenantId()));
+        boolean inactive = Integer.valueOf(1).equals(locked.getStatus());
+        boolean changeNumber = !locked.getSerialNumber().equals(device.getSerialNumber());
+        boolean changeProduct = device.getProductId() != null && !device.getProductId().equals(locked.getProductId());
+        Long productId = changeProduct ? device.getProductId() : locked.getProductId();
+        if (changeNumber || changeProduct) {
+            requireDeviceWrite(inactive && (device.getStatus() == null || Integer.valueOf(1).equals(device.getStatus())));
+        }
+        // 状态 1、3 由建档与设备链维护。普通编辑只写明确的禁用及重新启用转换。
+        Integer requested = device.getStatus();
+        Integer currentStatus = locked.getStatus();
+        requireDeviceWrite(currentStatus != null && currentStatus >= 1 && currentStatus <= 4);
+        boolean disable = Integer.valueOf(2).equals(requested) && (currentStatus == 3 || currentStatus == 4);
+        boolean enable = Integer.valueOf(4).equals(requested) && currentStatus == 2;
+        if (!disable && !enable) {
+            device.setStatus(null);
+        }
+        Product nextProduct = null;
+        if (changeProduct || changeNumber) {
+            requireDeviceWrite(IotCredentialAccess.hasMatchingOwner(locked,
+                    deviceUserMapper.lockDeviceOwners(locked.getDeviceId())));
+        }
+        device.setProductId(null);
+        device.setProductName(null);
+        device.setDelFlag(null);
+        List<DeviceMapper.SipBinding> bindings = inactive
+                ? deviceMapper.lockSipBindings(device.getSerialNumber()) : List.of();
+        if (inactive && (changeNumber || changeProduct || !bindings.isEmpty())) {
+            requireDeviceWrite(changeProduct || (locked.getTenantId() != null && locked.getTenantId() > 0));
             SysUser user = getLoginUser().getUser();
-            if (!IotCredentialAccess.canManageDevice(user, oldDevice)) {
+            if ((changeNumber || changeProduct) && !IotCredentialAccess.canManageDevice(user, locked)) {
                 throw new ServiceException(MessageUtils.message("r09.device.product.forbidden"));
             }
+            // 不迁移已有通道。原号已有绑定时，即使新号可用也不能把旧通道留给下一台设备。
+            if (changeNumber) {
+                requireDeviceWrite(deviceMapper.lockSipBindings(locked.getSerialNumber()).isEmpty());
+            }
             Product product = requireAvailableProduct(productId, user);
-            device.setProductName(product.getProductName());
-            device.setTenantId(product.getTenantId());
-            device.setTenantName(product.getTenantName());
-        } else {
-            device.setProductId(null);
-            device.setProductName(null);
-            productId = oldDevice.getProductId();
+            product = checkRegistration(device.getSerialNumber(), product, user, locked.getUserId(),
+                    changeProduct ? null : locked.getTenantId(), changeProduct || changeNumber, bindings);
+            if (changeProduct) {
+                requireDeviceWrite(productId.equals(product.getProductId())
+                        && product.getTenantId() != null && product.getTenantId() > 0);
+                nextProduct = product;
+                device.setProductId(productId);
+                device.setProductName(product.getProductName());
+                device.setTenantId(product.getTenantId());
+                device.setTenantName(product.getTenantName());
+            }
+        }
+        requireDeviceWrite(deviceMapper.updateDevice(device) == 1);
+        if (nextProduct != null && !locked.getTenantId().equals(nextProduct.getTenantId())) {
+            requireDeviceWrite(deviceUserMapper.moveOwnerTenant(locked, nextProduct) == 1);
+        }
+        if (changeProduct || changeNumber) {
+            // 同一事务内复读两方。写入数或归属不符必须抛错，不能以失败回执代替事务回退。
+            Device persisted = deviceMapper.lockDeviceForEdit(locked.getDeviceId());
+            Long tenant = nextProduct == null ? locked.getTenantId() : nextProduct.getTenantId();
+            requireDeviceWrite(persisted != null && locked.getDeviceId().equals(persisted.getDeviceId())
+                    && locked.getUserId().equals(persisted.getUserId()) && tenant.equals(persisted.getTenantId())
+                    && productId.equals(persisted.getProductId()) && device.getSerialNumber().equals(persisted.getSerialNumber())
+                    && IotCredentialAccess.hasMatchingOwner(persisted, deviceUserMapper.lockDeviceOwners(locked.getDeviceId())));
         }
         if (inactive) {
             cacheDeviceStatus(productId, device.getSerialNumber());
         }
-        deviceMapper.updateDevice(device);
         // 更新前设备状态为禁用，启用后状态默认为离线，满足时下发获取设备最新状态指令
-        if (oldDevice.getStatus() == 2 && device.getStatus() == 4) {
+        if (Integer.valueOf(2).equals(locked.getStatus()) && Integer.valueOf(4).equals(device.getStatus())) {
             // 发布设备信息，设备收到该消息后上报最新状态
             // emqxService.publishInfo(oldDevice.getProductId(), oldDevice.getSerialNumber());
         }
         return AjaxResult.success(MessageUtils.message("r09.device.updated"), 1);
+    }
+
+    private static void requireDeviceWrite(boolean valid) {
+        if (!valid) {
+            throw new ServiceException(MessageUtils.message("operate.fail"));
+        }
+    }
+
+    /** 以通道实际行作为预留证据。新建取当前用户，编辑取设备已有用户，不接受客户端归属。 */
+    private Product checkRegistration(String serial, Product product, SysUser user, Long owner,
+                                      Long existingTenant, boolean newChoice, List<DeviceMapper.SipBinding> rows) {
+        requireDeviceWrite(serial != null && !serial.isBlank() && product.getProductId() != null);
+        if (rows.isEmpty() && !(newChoice && Integer.valueOf(3).equals(product.getDeviceType()))) {
+            // 普通设备和无通道的历史资料编辑保留既有规则。
+            return product;
+        }
+        Product current = deviceMapper.lockBindingProduct(product.getProductId());
+        requireDeviceWrite(current != null && product.getProductId().equals(current.getProductId())
+                && Objects.equals(product.getTenantId(), current.getTenantId())
+                && Objects.equals(product.getDeviceType(), current.getDeviceType()));
+        requireDeviceWrite(IotCredentialAccess.canUsePublishedVideo(user, current)
+                && owner != null && owner > 0
+                && (existingTenant == null || existingTenant.equals(current.getTenantId())));
+        Set<String> channels = new HashSet<>();
+        for (DeviceMapper.SipBinding row : rows) {
+            requireDeviceWrite(row.id() != null && row.id() > 0 && "0".equals(row.delFlag())
+                    && serial.equals(row.deviceSipId()) && row.channelSipId() != null
+                    && !row.channelSipId().isBlank() && channels.add(row.channelSipId())
+                    && current.getProductId().equals(row.productId()) && current.getTenantId().equals(row.tenantId())
+                    && owner.equals(row.userId()));
+        }
+        return current;
     }
 
     private Product requireAvailableProduct(Long productId, SysUser user) {
@@ -987,6 +1089,132 @@ public class DeviceServiceImpl implements IDeviceService {
         return "";
     }
 
+    private boolean sameSipTarget(Device observed, Device locked) {
+        return locked != null && observed.getDeviceId().equals(locked.getDeviceId())
+                && observed.getSerialNumber().equals(locked.getSerialNumber())
+                && observed.getProductId().equals(locked.getProductId())
+                && observed.getTenantId().equals(locked.getTenantId())
+                && observed.getUserId().equals(locked.getUserId());
+    }
+
+    /** 在同一关系库事务内更新本设备及事件或待发快照。异常必须越过服务事务边界。 */
+    @Override
+    @DSTransactional(rollbackFor = Exception.class)
+    public boolean confirmSipRegistration(Device observed, String ipAddress) {
+        if (observed == null || observed.getDeviceId() == null || observed.getDeviceId() <= 0
+                || StringUtils.isBlank(observed.getSerialNumber()) || observed.getStatus() == null
+                || observed.getProductId() == null || observed.getProductId() <= 0
+                || observed.getTenantId() == null || observed.getTenantId() <= 0
+                || observed.getUserId() == null || observed.getUserId() <= 0) {
+            return false;
+        }
+        int original = observed.getStatus();
+        if (original != 1 && original != 4 && original != 3) {
+            return false;
+        }
+        Device locked = deviceMapper.lockSipRegistration(observed.getDeviceId());
+        if (!sameSipTarget(observed, locked) || !observed.getStatus().equals(locked.getStatus())) {
+            return false;
+        }
+        List<DeviceMapper.SipBinding> rows = deviceMapper.lockSipBindings(locked.getSerialNumber());
+        if (rows == null || rows.isEmpty()) {
+            return false;
+        }
+        Set<String> numbers = new HashSet<>();
+        Set<Long> ids = new HashSet<>();
+        for (DeviceMapper.SipBinding row : rows) {
+            if (row == null || row.id() == null || row.id() <= 0 || !ids.add(row.id())
+                    || !"0".equals(row.delFlag()) || !locked.getSerialNumber().equals(row.deviceSipId())
+                    || StringUtils.isBlank(row.channelSipId()) || !numbers.add(row.channelSipId())
+                    || !locked.getProductId().equals(row.productId()) || !locked.getUserId().equals(row.userId())
+                    || !locked.getTenantId().equals(row.tenantId())) {
+                return false;
+            }
+        }
+        if (original == 3) {
+            return true;
+        }
+        requireDeviceWrite(deviceMapper.markSipOnline(locked, StringUtils.isBlank(ipAddress) ? null : ipAddress) == 1);
+        Device stored = deviceMapper.lockSipRegistration(locked.getDeviceId());
+        requireDeviceWrite(sameSipTarget(locked, stored) && Integer.valueOf(3).equals(stored.getStatus()));
+
+        // 与目标行使用同一关系库。不得提前向外部时序库或控制台声明上线成功。
+        EventLog event = new EventLog();
+        event.setDeviceId(stored.getDeviceId());
+        event.setDeviceName(stored.getDeviceName());
+        event.setSerialNumber(stored.getSerialNumber());
+        event.setTenantId(stored.getTenantId());
+        event.setTenantName(stored.getTenantName());
+        event.setUserId(stored.getUserId());
+        event.setUserName(stored.getUserName());
+        event.setCreateTime(DateUtils.getNowDate());
+        event.setIsMonitor(0);
+        event.setMode(3);
+        event.setLogType(5);
+        event.setIdentify("online");
+        event.setLogValue("1");
+        event.setRemark("设备上线");
+        String store = sipLogStore();
+        if ("mysql".equals(store)) {
+            requireDeviceWrite(eventLogMapper.insertEventLog(event) == 1);
+        } else {
+            // 原 TDengine 使用编号构造子表名，无法安全表示的目标不得交给动态表名。
+            requireDeviceWrite(!"taos".equals(store) || event.getSerialNumber().matches("[A-Za-z0-9_]{1,50}"));
+            requireDeviceWrite(DeviceMapper.validSipDelivery(store, "P", null));
+            requireDeviceWrite(deviceMapper.queueSipOnline(store, event) == 1);
+        }
+        return true;
+    }
+
+    /** 以实际选中的日志实现为准。不把未知实现回落到 MySQL。 */
+    private String sipLogStore() {
+        Class<?> type = AopUtils.getTargetClass(logService);
+        if (type == MySqlLogServiceImpl.class) return "mysql";
+        if (type == TdengineLogServiceImpl.class) return "taos";
+        if (type == IotDbLogService.class) return "iotdb";
+        if (type == InfluxLogService.class) return "influx";
+        throw new IllegalStateException("无法确认 SIP 日志存储");
+    }
+
+    @Override
+    public void dispatchPendingSipOnline(Long deviceId) {
+        String store = sipLogStore();
+        if ("mysql".equals(store)) {
+            return;
+        }
+        // 必须读已提交的本地快照。领取独立提交成功后，才可跨库发送。
+        if (TransactionContext.getXID() != null || TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new IllegalStateException("SIP 日志须在事务外投递");
+        }
+        for (DeviceLog snapshot : deviceMapper.pendingSipOnline(store, deviceId)) {
+            Long id = snapshot.getLogId();
+            String ticket = UUID.randomUUID().toString();
+            requireDeviceWrite(id != null && id > 0 && DeviceMapper.validSipDelivery(store, "I", ticket));
+            if (deviceMapper.claimSipOnline(store, id, ticket) != 1) {
+                continue;
+            }
+            try {
+                // 队列主键不作为外部日志 ID。原适配器继续生成自身的 ID 和时间字段。
+                snapshot.setLogId(null);
+                snapshot.setIsMonitor(0);
+                snapshot.setMode(3);
+                snapshot.setLogType(5);
+                snapshot.setIdentify("online");
+                snapshot.setLogValue("1");
+                snapshot.setRemark("设备上线");
+                if (logService.saveDeviceLog(snapshot) != 1
+                        || !DeviceMapper.validSipDelivery(store, "D", ticket)
+                        || deviceMapper.acknowledgeSipOnline(store, id, ticket) != 1) {
+                    log.warn("SIP 上线日志待核对，投递序号 {}", id);
+                }
+            } catch (RuntimeException e) {
+                // 外置实现没有统一幂等键。保留 I 和本次领取标识，禁止普通补发路径再投。
+                log.warn("SIP 上线日志结果不明，投递序号 {}", id);
+            }
+        }
+    }
+
     /**
      * @param device 设备状态和定位更新
      * @return 结果
@@ -994,6 +1222,22 @@ public class DeviceServiceImpl implements IDeviceService {
     @Override
     @DSTransactional
     public int updateDeviceStatusAndLocation(Device device, String ipAddress) {
+        return updateDeviceStatusAndLocation(device, ipAddress, false);
+    }
+
+    @Override
+    @DSTransactional(propagation = DsPropagation.MANDATORY, rollbackFor = Exception.class)
+    public int expireSipDevice(Device device) {
+        // 外置日志没有本次事务的完成回执，不能据返回行数推定已投递。
+        if (TransactionContext.getXID() == null || !Integer.valueOf(3).equals(device.getStatus())
+                || !"mysql".equals(sipLogStore())) {
+            throw new IllegalStateException("SIP 离线状态或日志事务不可确认");
+        }
+        device.setStatus(4);
+        return updateDeviceStatusAndLocation(device, "", true);
+    }
+
+    private int updateDeviceStatusAndLocation(Device device, String ipAddress, boolean expiry) {
         // 设置自动定位和状态
         if (StringUtils.isNotBlank(ipAddress)) {
             if (device.getActiveTime() == null) {
@@ -1006,6 +1250,16 @@ public class DeviceServiceImpl implements IDeviceService {
             }
         }
         int result = deviceMapper.updateDeviceStatus(device);
+        if (expiry) {
+            if (result == 0) {
+                return 0;
+            }
+            // 原传播允许多行。确认本机在内，再写一次本机离线事件。
+            Device stored = deviceMapper.lockSipRegistration(device.getDeviceId());
+            if (result < 0 || !sameSipTarget(device, stored) || !Integer.valueOf(4).equals(stored.getStatus())) {
+                throw new IllegalStateException("SIP 离线传播结果不可确认");
+            }
+        }
         DeviceLog deviceLog = new DeviceLog();
         deviceLog.setDeviceId(device.getDeviceId());
         deviceLog.setDeviceName(device.getDeviceName());
@@ -1029,7 +1283,9 @@ public class DeviceServiceImpl implements IDeviceService {
             deviceLog.setRemark("设备离线");
             deviceLog.setIdentify("offline");
             deviceLog.setLogType(6);
-            log.info("设备离线,sn：{}", device.getSerialNumber());
+            if (!expiry) {
+                log.info("设备离线,sn：{}", device.getSerialNumber());
+            }
         } else if (device.getStatus() == 2) {
             deviceLog.setLogValue("2");
             deviceLog.setRemark("设备禁用");
@@ -1037,7 +1293,10 @@ public class DeviceServiceImpl implements IDeviceService {
             deviceLog.setLogType(8);
             log.info("设备禁用,sn：{}", device.getSerialNumber());
         }
-        logService.saveDeviceLog(deviceLog);
+        int logged = logService.saveDeviceLog(deviceLog);
+        if (expiry && logged != 1) {
+            throw new IllegalStateException("SIP 离线日志结果不可确认");
+        }
         return result;
     }
 

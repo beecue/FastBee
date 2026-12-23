@@ -148,27 +148,7 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
                 if (registerFlag == 1) {
                     log.info("注册成功! sipId:" + device.getDeviceSipId());
                     device.setRegisterTime(DateUtils.getNowDate());
-                    sipDeviceService.updateDevice(device);
-                    List<SipDeviceChannel> channels = sipDeviceChannelService.selectSipDeviceChannelByDeviceSipId(device.getDeviceSipId());
-                    if (channels.size() > 0) {
-                        Device iotdev = deviceService.selectDeviceBySerialNumber(device.getDeviceSipId());
-                        if (iotdev == null) {
-                            //添加到统一设备管理 默认添加到admin账号下
-                            int result = deviceService.insertDeviceAuto(device.getDeviceSipId(), 1L, sipConfig.getProductId());
-                            if (result == 1) {
-                                log.info("-----------sip设备认证成功,并自动添加设备到系统，SipId:" + device.getDeviceSipId() + "---------------");
-                            }
-                            iotdev = new Device();
-                        }
-                        if (iotdev.getStatus() != 3 && iotdev.getStatus() != 2) {
-                            iotdev.setStatus(3);
-                            deviceService.updateDeviceStatusAndLocation(iotdev,device.getIp());
-                        }
-                        // 重新注册更新设备和通道，以免设备替换或更新后信息无法更新
-                        onRegister(device);
-                    } else {
-                        log.info("未找到改设备! deviceId:" + device.getDeviceId());
-                    }
+                    finishRegistration(device, sipConfig);
                 } else if (registerFlag == 2) {
                     log.info("注销成功! deviceId:" + device.getDeviceId());
                 }
@@ -177,6 +157,73 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
         } catch (SipException | InvalidArgumentException | NoSuchAlgorithmException | ParseException e) {
             e.printStackTrace();
         }
+    }
+
+    /** 协议已应答。后续持久化和目录处理各自有成功条件，失败不补发应答。 */
+    private void finishRegistration(SipDevice device, SipConfig config) {
+        try {
+            String serial = device.getDeviceSipId();
+            if (serial == null || serial.isBlank() || !sipDeviceService.updateDevice(device)) {
+                return;
+            }
+            // 默认配置可能没有产品。不能用管理员、首条通道或默认产品补出缺失的归属。
+            if (config == null || !positiveId(config.getProductId())) {
+                return;
+            }
+            List<SipDeviceChannel> channels = sipDeviceChannelService.selectSipDeviceChannelByDeviceSipId(serial);
+            if (channels == null || channels.isEmpty()) {
+                return;
+            }
+            SipDeviceChannel binding = channels.get(0);
+            java.util.Set<String> numbers = new java.util.HashSet<>();
+            java.util.Set<Long> ids = new java.util.HashSet<>();
+            for (SipDeviceChannel channel : channels) {
+                if (channel == null || !positiveId(channel.getId()) || !ids.add(channel.getId())
+                        || !"0".equals(channel.getDelFlag()) || !serial.equals(channel.getDeviceSipId())
+                        || channel.getChannelSipId() == null || channel.getChannelSipId().isBlank()
+                        || !numbers.add(channel.getChannelSipId()) || !config.getProductId().equals(channel.getProductId())
+                        || !positiveId(channel.getUserId()) || !channel.getUserId().equals(binding.getUserId())
+                        || !positiveId(channel.getTenantId()) || !channel.getTenantId().equals(binding.getTenantId())) {
+                    return;
+                }
+            }
+            Device stored = deviceService.selectDeviceBySerialNumber(serial);
+            if (stored == null) {
+                if (deviceService.insertDeviceAuto(serial, binding.getUserId(), config.getProductId()) != 1) {
+                    return;
+                }
+                stored = deviceService.selectDeviceBySerialNumber(serial);
+            }
+            if (!matchesRegistration(stored, binding)) {
+                return;
+            }
+            if (deviceService.confirmSipRegistration(stored, device.getIp())) {
+                try {
+                    onRegister(device);
+                } finally {
+                    // 在服务事务外补发；在线重报不会产生另一条上线事实。
+                    try {
+                        deviceService.dispatchPendingSipOnline(stored.getDeviceId());
+                    } catch (RuntimeException e) {
+                        log.warn("SIP 上线日志待检查，请核对已提交队列");
+                    }
+                }
+            }
+        } catch (RuntimeException failure) {
+            log.warn("注册已应答，后处理异常，停止后续操作，类型 {}", failure.getClass().getSimpleName());
+        }
+    }
+
+    private static boolean positiveId(Long value) {
+        return value != null && value > 0;
+    }
+
+    private static boolean matchesRegistration(Device stored, SipDeviceChannel binding) {
+        return stored != null && positiveId(stored.getDeviceId())
+                && binding.getDeviceSipId().equals(stored.getSerialNumber())
+                && binding.getProductId().equals(stored.getProductId())
+                && binding.getTenantId().equals(stored.getTenantId())
+                && binding.getUserId().equals(stored.getUserId());
     }
 
     public void onRegister(SipDevice device) {

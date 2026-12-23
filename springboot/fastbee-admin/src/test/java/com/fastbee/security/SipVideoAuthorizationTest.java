@@ -62,9 +62,10 @@ public class SipVideoAuthorizationTest {
     }
 
     @Test
-    public void requiresVideoPermissionAndTheExactChannelBeforeAnySipOperation() {
+    public void requiresVideoPermissionAndTheExactChannelBeforeAnySipOperation() throws Exception {
         RequestContextHolder.setRequestAttributes(mock(RequestAttributes.class));
-        try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(PlayerTestConfig.class)) {
+        try (TestMessages messages = new TestMessages();
+             AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext(PlayerTestConfig.class)) {
             PlayerController player = context.getBean(PlayerController.class);
             IPlayService play = context.getBean(IPlayService.class);
             SipDeviceChannelMapper channels = context.getBean(SipDeviceChannelMapper.class);

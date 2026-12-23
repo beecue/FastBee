@@ -28,6 +28,10 @@ public class SipDeviceChannel extends BaseEntity {
     @Schema(description = "ID")
     private Long id;
 
+    /** 仅用于编辑已有设备时的生成前核验，不作为通道持久字段。 */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private Long editDeviceId;
+
     /**
      * 租户ID
      */

@@ -16,13 +16,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.fastbee.common.utils.SecurityUtils;
 import jakarta.annotation.PostConstruct;
+import org.springframework.beans.BeanUtils;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static com.fastbee.common.constant.Constants.EN_US;
-import static com.fastbee.common.constant.Constants.ZH_CN;
 
 /**
  * 字典 业务层处理
@@ -83,15 +83,13 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
         List<SysDictData> dictDatas = DictUtils.getDictCache(dictType);
         if (StringUtils.isNotEmpty(dictDatas))
         {
-            convertDictLabel(dictDatas, SecurityUtils.getLanguage());
-            return dictDatas;
+            return localizedCopy(dictDatas, SecurityUtils.getLanguage());
         }
         dictDatas = dictDataMapper.selectDictDataByType(dictType);
         if (StringUtils.isNotEmpty(dictDatas))
         {
             DictUtils.setDictCache(dictType, dictDatas);
-            convertDictLabel(dictDatas, SecurityUtils.getLanguage());
-            return dictDatas;
+            return localizedCopy(dictDatas, SecurityUtils.getLanguage());
         }
         return null;
     }
@@ -230,24 +228,14 @@ public class SysDictTypeServiceImpl implements ISysDictTypeService
         return UserConstants.UNIQUE;
     }
 
-    /**
-     * 多语言转换
-     * @param list
-     * @param language
-     * @return
-     */
-    public static void convertDictLabel(List<SysDictData> list, String language) {
-        switch (language) {
-            case EN_US:
-                for (SysDictData data : list) {
-                    data.setDictLabel(data.getDictLabel_en_US());
-                }
-                break;
-            case ZH_CN:
-                for (SysDictData data : list) {
-                    data.setDictLabel(data.getDictLabel_zh_CN());
-                }
-                break;
+    private static List<SysDictData> localizedCopy(List<SysDictData> rows, String language) {
+        List<SysDictData> copy = new ArrayList<>(rows.size());
+        for (SysDictData row : rows) {
+            SysDictData item = new SysDictData();
+            BeanUtils.copyProperties(row, item);
+            item.setDictLabel(DictUtils.displayLabel(row, language));
+            copy.add(item);
         }
+        return copy;
     }
 }

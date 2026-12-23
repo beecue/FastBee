@@ -46,13 +46,22 @@ public interface SipDeviceChannelMapper {
      */
     public int insertSipDeviceChannel(SipDeviceChannel sipDeviceChannel);
 
-    /**
-     * 修改监控设备通道信息
-     *
-     * @param sipDeviceChannel 监控设备通道信息
-     * @return 结果
-     */
-    public int updateSipDeviceChannel(SipDeviceChannel sipDeviceChannel);
+    List<SipDeviceChannel> findChannelNumber(@Param("channel") String channel);
+
+    List<SipDeviceChannel> lockChannelNumber(@Param("channel") String channel);
+
+    List<SipDeviceChannel> lockOfflineChannels(@Param("device") String device);
+
+    int countChannelNumbers(@Param("device") String device);
+
+    List<com.fastbee.sip.domain.SipDevice> lockSipSource(@Param("device") String device);
+
+    java.util.Date databaseTime(@Param("id") Long id, @Param("device") String device);
+
+    int editChannel(@Param("before") SipDeviceChannel before, @Param("edit") SipDeviceChannel edit);
+
+    int changeChannelStatus(@Param("before") SipDeviceChannel before, @Param("next") Integer next,
+                            @Param("first") java.util.Date first);
 
     public int updateChannelStreamId(SipDeviceChannel sipDeviceChannel);
 
@@ -73,4 +82,20 @@ public interface SipDeviceChannelMapper {
     public int deleteSipDeviceChannelByIds(Long[] channelIds);
 
     public int deleteSipDeviceChannelByDeviceId(String deviceSipId);
+
+    com.fastbee.iot.domain.Product lockVideoProduct(@Param("id") Long id);
+
+    List<SipDeviceChannel> lockChannelOwners(@Param("device") String device);
+
+    List<SipDeviceChannel> lockChannelPair(@Param("device") String device, @Param("channel") String channel);
+
+    List<Long> lockExistingDevice(@Param("device") String device);
+
+    List<Long> lockExistingSipDevice(@Param("device") String device);
+
+    List<Long> lockGeneratedDevice(@Param("device") String device);
+
+    List<Long> lockGeneratedChannel(@Param("channel") String channel);
+
+    int updateCatalogItem(SipDeviceChannel item);
 }

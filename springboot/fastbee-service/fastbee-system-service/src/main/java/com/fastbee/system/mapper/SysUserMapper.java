@@ -52,6 +52,32 @@ public interface SysUserMapper
      */
     public SysUser selectUserById(Long userId);
 
+    int countUsersForBootstrap();
+
+    /** 同一次读取阶段和修订，避免两次查询之间的状态切换。 */
+    record BootstrapState(String phase, Integer revision) {
+        public boolean valid() {
+            if (phase == null) return false;
+            return switch (phase) {
+                case "N", "P" -> revision == null;
+                case "R" -> Integer.valueOf(1).equals(revision) || Integer.valueOf(2).equals(revision);
+                case "C" -> Integer.valueOf(1).equals(revision);
+                default -> false;
+            };
+        }
+    }
+
+    BootstrapState bootstrapState(@Param("id") Long id);
+
+    int markBootstrap(@Param("id") Long id);
+
+    int beginBootstrapChange(@Param("id") Long id, @Param("oldHash") String oldHash, @Param("nextHash") String nextHash);
+
+    int pendingFirstChange(@Param("id") Long id);
+
+    int finishBootstrapChange(@Param("id") Long id);
+
+
     /**
      * 新增用户信息
      *

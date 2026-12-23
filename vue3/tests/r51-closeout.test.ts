@@ -65,18 +65,30 @@ for (const sip of [false, true]) {
     test('R51 ' + kind + '新增关系回读 ' + (retry ? '失败只重读 12' : '成功只更新 12'), async () => {
       const row = detail(sip), f = await setup(row, 0);
       try {
-        if (retry) f.handlers.set('GET /iot/deviceUser/12/2', failed);
+        const relation = '/iot/deviceUser/12/2';
+        const expectedReads = ['/iot/device/12', relation];
+        const readsSince = (start: number) => f.calls.slice(start)
+          .filter(c => c.method === 'get' && typeof c.url === 'string' && /^\/iot\/(device|deviceUser)\/\d+/.test(c.url))
+          .map(c => c.url);
+        if (retry) f.handlers.set('GET ' + relation, failed);
         const v = await f.start();
         Object.assign(v.form, {...row, deviceId: 0});
+        // 新增回执只确认 ID。保存后刷新、手动重试分别核对一次详情和当前用户关系。
+        const createStart = f.calls.length;
         await v.save(); await settle();
         assert.deepEqual(f.writes(), [['post', endpoint, 0]]);
+        assert.deepEqual(readsSince(createStart), expectedReads);
         if (retry) {
           assert.equal(f.has('app.retry'), true);
-          await v.save();
+          assert.equal(f.has('app.save'), false);
+          const retryStart = f.calls.length;
+          await v.save(); await settle();
           assert.equal(f.writes().length, 1);
-          f.handlers.set('GET /iot/deviceUser/12/2', () => reply(owner(12)));
+          assert.equal(f.calls.length, retryStart);
+          f.handlers.set('GET ' + relation, () => reply(owner(12)));
           await v.load(); await settle();
-          assert.equal(f.calls.filter(c => c.url === '/iot/device/12').length, 1);
+          assert.deepEqual(readsSince(retryStart), expectedReads);
+          assert.deepEqual(f.writes(), [['post', endpoint, 0]]);
         }
         assert.equal(v.form.deviceId, 12);
         assert.equal(f.has('app.save'), true);

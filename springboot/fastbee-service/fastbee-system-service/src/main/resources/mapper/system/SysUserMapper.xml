@@ -129,6 +129,42 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where u.user_name = #{userName} and u.del_flag = '0'
 	</select>
 
+    <!-- 仅为离线审查的拟议列，通用用户实体及增改接口不提供此字段。 -->
+    <select id="countUsersForBootstrap" resultType="int" useCache="false" flushCache="true">
+        select count(*) from sys_user
+    </select>
+    <resultMap id="BootstrapStateResult" type="com.fastbee.system.mapper.SysUserMapper$BootstrapState">
+        <constructor>
+            <arg column="bootstrap_phase" javaType="java.lang.String"/>
+            <arg column="bootstrap_revision" javaType="java.lang.Integer"/>
+        </constructor>
+    </resultMap>
+    <select id="bootstrapState" resultMap="BootstrapStateResult" useCache="false" flushCache="true">
+        select bootstrap_phase, bootstrap_revision from sys_user where user_id = #{id} and status = '0'
+          and (del_flag = '0' or (bootstrap_phase = 'N' and (del_flag is null or del_flag != '2')))
+    </select>
+    <update id="markBootstrap">
+        update sys_user set bootstrap_phase = 'P'
+        where user_id = #{id} and bootstrap_phase = 'N' and bootstrap_revision is null and status = '0' and del_flag = '0'
+    </update>
+    <update id="beginBootstrapChange">
+        update sys_user set password = #{nextHash}, bootstrap_phase = 'R', bootstrap_revision = 1
+        where user_id = #{id} and binary password = binary #{oldHash}
+          and bootstrap_phase = 'P' and bootstrap_revision is null and status = '0' and del_flag = '0'
+    </update>
+    <!-- 1 属于该新装身份唯一的 P 到 R 提交。其他改写只能作废，绝不重建为 1。 -->
+    <sql id="confirmedBootstrapChange">
+        user_id = #{id} and bootstrap_phase = 'R' and bootstrap_revision = 1
+        and status = '0' and del_flag = '0' and password is not null and password != ''
+    </sql>
+    <select id="pendingFirstChange" resultType="int" useCache="false" flushCache="true">
+        select count(*) from sys_user where <include refid="confirmedBootstrapChange"/>
+    </select>
+    <update id="finishBootstrapChange">
+        update sys_user set bootstrap_phase = 'C'
+        where <include refid="confirmedBootstrapChange"/>
+    </update>
+
 	<select id="selectUserById" parameterType="Long" resultMap="SysUserResult">
 		<include refid="selectUserVo"/>
 		where u.user_id = #{userId}
@@ -187,7 +223,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
  			<if test="phonenumber != null ">phonenumber = #{phonenumber},</if>
  			<if test="sex != null and sex != ''">sex = #{sex},</if>
  			<if test="avatar != null and avatar != ''">avatar = #{avatar},</if>
- 			<if test="password != null and password != ''">password = #{password},</if>
+            <if test="password != null and password != ''">
+                password = #{password},
+                bootstrap_revision = case when bootstrap_phase = 'R' then 2 else bootstrap_revision end,
+            </if>
  			<if test="status != null and status != ''">status = #{status},</if>
  			<if test="loginIp != null and loginIp != ''">login_ip = #{loginIp},</if>
  			<if test="loginDate != null">login_date = #{loginDate},</if>
@@ -207,7 +246,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	</update>
 
 	<update id="resetUserPwd" parameterType="SysUser">
- 		update sys_user set password = #{password} where user_name = #{userName}
+        update sys_user set password = #{password},
+            bootstrap_revision = case when bootstrap_phase = 'R' then 2 else bootstrap_revision end
+        where user_name = #{userName}
 	</update>
 
 	<delete id="deleteUserById" parameterType="Long">

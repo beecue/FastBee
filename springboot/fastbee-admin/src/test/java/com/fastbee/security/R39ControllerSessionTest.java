@@ -130,6 +130,7 @@ public class R39ControllerSessionTest {
         when(roles.checkRoleKeyUnique(any())).thenReturn(true);
         var menu = new SysMenuController();
         var profile = new SysProfileController();
+        TestSaToken.useOrdinaryAccount(tokens, profile);
         var config = new SysConfigController();
         var role = new SysRoleController();
         var scene = new SceneController();

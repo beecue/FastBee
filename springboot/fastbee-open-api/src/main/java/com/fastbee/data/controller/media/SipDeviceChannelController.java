@@ -77,7 +77,11 @@ public class SipDeviceChannelController extends BaseController
     @Log(title = "监控设备通道信息", businessType = BusinessType.INSERT)
     @PostMapping(value = "/{createNum}")
     public AjaxResult add(@PathVariable("createNum") Long createNum, @RequestBody SipDeviceChannel sipDeviceChannel) {
-        return AjaxResult.success("操作成功", sipDeviceChannelService.insertSipDeviceChannelGen(createNum, sipDeviceChannel));
+        String generated = sipDeviceChannelService.insertSipDeviceChannelGen(createNum, sipDeviceChannel);
+        if (generated == null || !generated.matches("[0-9]{20}")) {
+            return AjaxResult.error(com.fastbee.common.utils.MessageUtils.message("operate.fail"));
+        }
+        return AjaxResult.success(com.fastbee.common.utils.MessageUtils.message("operate.success"), generated);
     }
 
     /**

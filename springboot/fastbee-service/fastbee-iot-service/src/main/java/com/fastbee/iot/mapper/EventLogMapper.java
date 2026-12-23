@@ -1,6 +1,8 @@
 package com.fastbee.iot.mapper;
 
 import java.util.List;
+import com.fastbee.iot.model.EventLogScope;
+import org.apache.ibatis.annotations.Param;
 import com.fastbee.iot.domain.EventLog;
 import org.springframework.stereotype.Repository;
 
@@ -17,17 +19,19 @@ public interface EventLogMapper
      * 查询事件日志
      * 
      * @param logId 事件日志主键
+     * @param scope 服务端当前范围，只有全局不限设备时为 null
      * @return 事件日志
      */
-    public EventLog selectEventLogByLogId(Long logId);
+    public EventLog selectEventLogByLogId(@Param("logId") Long logId, @Param("scope") EventLogScope scope);
 
     /**
      * 查询事件日志列表
      * 
      * @param eventLog 事件日志
+     * @param scope 服务端当前范围，只有全局不限设备时为 null
      * @return 事件日志集合
      */
-    public List<EventLog> selectEventLogList(EventLog eventLog);
+    public List<EventLog> selectEventLogList(@Param("eventLog") EventLog eventLog, @Param("scope") EventLogScope scope);
 
     /**
      * 新增事件日志

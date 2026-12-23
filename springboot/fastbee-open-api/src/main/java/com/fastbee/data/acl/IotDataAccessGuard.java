@@ -11,6 +11,7 @@ import com.fastbee.iot.mapper.DeviceMapper;
 import com.fastbee.iot.mapper.DeviceUserMapper;
 import com.fastbee.iot.mapper.ProductMapper;
 import com.fastbee.iot.model.LogDeviceScope;
+import com.fastbee.iot.model.EventLogScope;
 import com.fastbee.iot.security.IotCredentialAccess;
 import org.springframework.stereotype.Component;
 
@@ -59,7 +60,16 @@ public class IotDataAccessGuard {
      * 在开启日志分页前查范围，避免将设备查询误作日志第一页。
      */
     public LogDeviceScope visibleLogDevices(Long deviceId) {
+        return visibleLogDevices(deviceId, logViewer());
+    }
+
+    public EventLogScope visibleEventDevices(Long deviceId) {
         SysUser user = logViewer();
+        LogDeviceScope visible = visibleLogDevices(deviceId, user);
+        return visible == null ? null : new EventLogScope(visible.deviceIds(), isGlobal(user) ? null : user.getUserId());
+    }
+
+    private LogDeviceScope visibleLogDevices(Long deviceId, SysUser user) {
         boolean global = isGlobal(user);
         if (global && deviceId == null) {
             return null;

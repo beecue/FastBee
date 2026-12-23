@@ -14,6 +14,10 @@ const sameUser = computed(() => viewer.value != null && viewer.value === s.user.
 const ready = computed(() => sameUser.value && edit.ready.value);
 const canSave = computed(() => sameUser.value && edit.canSave.value);
 let sourceOwner: unknown;
+let sourceStatus: unknown;
+// 仅记录本次表单实际接收的预留号。手改、重读和保存成功后不再自动撤去该输入。
+let generatedSip: { serial: string; previous: string } | undefined;
+watch(() => [form.value, form.value.serialNumber], () => { generatedSip = undefined; }, { flush: 'sync' });
 const tabs=computed(()=>[{name:'deviceMonitor',right:'monitor',label:'iot.monitor'},{name:'deviceTimer',right:'timer',label:'iot.timer'},{name:'deviceLog',right:'log',label:'iot.logs'},{name:'deviceFunction',right:'log',label:'iot.functionLogs'},{name:'deviceUser',right:'share',label:'iot.users'}].filter(tab=>ready.value&&validId(form.value.deviceId)&&page.allowed('iot:device:query')&&(tab.name==='deviceUser'||(Number(form.value.deviceType)!==3&&sharedPermission(s,form.value,tab.right)))));
 const defaults=()=>({deviceId:0,deviceName:'',productId:null,productName:'',serialNumber:'',firmwareVersion:1,status:1,isShadow:0,locationWay:1,clientId:0,remark:''});
 const fields=computed<Field[]>(()=>[{key:'deviceName',label:'iot.field.deviceName',required:true},{key:'productName',label:'iot.field.productName',readonly:true},{key:'serialNumber',label:'iot.field.serialNumber',required:true,readonly:Number(form.value.status)!==1,max:32},{key:'firmwareVersion',label:'iot.field.firmwareVersion',kind:'number',readonly:Number(form.value.status)!==1},{key:'isShadow',label:'iot.field.isShadow',kind:'select',valueType:'number',choices:[{value:0,label:'',labelKey:'iot.no'},{value:1,label:'',labelKey:'iot.yes'}]},{key:'remark',label:'fields.remark',kind:'textarea'},{key:'locationWay',label:'iot.field.locationWay',kind:'select',dict:'iot_location_way',valueType:'number'},...['longitude','latitude','networkAddress'].map(key=>({key,label:'iot.field.'+key,readonly:Number(form.value.locationWay)!==3})),...['networkIp','activeTime','rssi'].map(key=>({key,label:'iot.field.'+key,readonly:true}))]);
@@ -29,6 +33,7 @@ async function prepare(data: Entity, ticket: number): Promise<boolean> {
   if (!currentLoad(ticket) || !access) return false;
   // 表单和子页只使用当前用户的关系。写回与保存后重读仍以接口原始标记为准。
   sourceOwner = data.isOwner;
+  sourceStatus = data.status;
   current.isOwner = access.kind === 'owner' ? 1 : access.kind === 'shared' ? 0 : null;
   current.userPerms = access.kind === 'shared' ? access.permissions : [];
   if (Number(current.deviceType) === 3) {
@@ -62,6 +67,7 @@ async function load() {
   const ticket = ++version;
   viewer.value = s.user.user?.userId;
   sourceOwner = undefined;
+  sourceStatus = undefined;
   const id = edit.begin();
   mqtt.stop();
   picking.value = false;
@@ -97,8 +103,13 @@ async function save() {
     !Number.isFinite(Number(data.latitude)) || Math.abs(Number(data.latitude)) > 90
   )) return s.ui.error(s.t('iot.invalidLocation'));
 
+  sipIdGen.value?.close(false);
   const update = editing.value;
-  if (update) data.isOwner = sourceOwner;
+  if (update) {
+    data.isOwner = sourceOwner;
+    // 旧的禁用或离线快照不代表用户操作，避免备注保存被当成开关切换。
+    if (Number(data.status) === Number(sourceStatus) && [2, 4].includes(Number(sourceStatus))) delete data.status;
+  }
   const userId = viewer.value;
   const permission = edit.permission.value;
   const epoch = s.user.epoch;
@@ -115,17 +126,57 @@ async function save() {
     }
   }, false, () => ticket === version && canSave.value);
   if (!saved || !response || ticket !== version) return;
+  generatedSip = undefined;
   // 先绑定新增回执，再准备分享权和运行数据。后置读取失败时只允许按此 ID 重读。
   if (!update && !edit.acceptCreated(response)) return;
   edit.phase.value = 'loading';
   mqtt.stop();
-  const complete = await prepare(update ? data : {...data, ...response}, ticket);
+  // 保存后以服务端状态和关系重新装载。刷新失败只按原 ID 重读，不能重发新增。
+  const id = text(update ? data.deviceId : response.deviceId);
+  const latest = await page.read('device', () => api.getDevice(id), 'iot:device:query');
+  if (!currentLoad(ticket)) {
+    if (ticket === version && page.state.active) edit.phase.value = 'saved';
+    return;
+  }
+  const complete = !!latest && await prepare(entity(latest.data), ticket);
   if (ticket === version && page.state.active) edit.phase.value = complete ? 'ready' : 'saved';
 }
-function chooseProduct(product:Entity){if(!ready.value||Number(form.value.status)!==1)return;closeConnection();sipIdGen.value?.close(false);for(const key of ['productId','productName','deviceType','transport','tenantId','tenantName'])form.value[key]=product[key];picking.value=false;}
-function genSipID(){if(ready.value&&Number(form.value.deviceType)===3&&Number(form.value.status)===1&&page.allowed('iot:device:add'))void sipIdGen.value?.show();}
-function getSipIDData(id:string){if(ready.value&&page.state.active&&Number(form.value.deviceType)===3&&Number(form.value.status)===1&&page.allowed('iot:device:add')&&/^\d{20}$/.test(id))form.value.serialNumber=id;}
-async function generate(){if(!ready.value)return;if(Number(form.value.deviceType)===3){genSipID();return;}const ticket=version;if(!validId(form.value.productId)||Number(form.value.status)!==1)return;const reply=await page.read('serial',()=>api.generatorDeviceNum({type:form.value.transport==='TCP'?3:1}),'iot:device:edit');if(reply&&ticket===version)form.value.serialNumber=reply.data;}
+function chooseProduct(product: Entity) {
+  if (!ready.value || page.state.saving || Number(form.value.status) !== 1) return;
+  closeConnection();
+  sipIdGen.value?.close(false);
+  const current = form.value;
+  if (generatedSip && text(current.serialNumber) === generatedSip.serial
+    && text(current.productId) !== text(product.productId)) {
+    current.serialNumber = generatedSip.previous;
+    generatedSip = undefined;
+  }
+  for (const key of ['productId','productName','deviceType','transport','tenantId','tenantName']) current[key] = product[key];
+  picking.value = false;
+}
+function genSipID() {
+  if (ready.value && !page.state.saving && Number(form.value.deviceType) === 3 && Number(form.value.status) === 1
+    && page.allowed('iot:device:add')) void sipIdGen.value?.show();
+}
+function getSipIDData(id: string) {
+  const current = form.value;
+  if (!ready.value || !page.state.active || page.state.saving || Number(current.deviceType) !== 3
+    || Number(current.status) !== 1 || !page.allowed('iot:device:add') || !/^[0-9]{20}$/.test(id)) return;
+  const previous = generatedSip?.previous ?? text(current.serialNumber);
+  current.serialNumber = id;
+  generatedSip = {serial: id, previous};
+}
+async function generate() {
+  if (!ready.value || page.state.saving) return;
+  const current = form.value, product = current.productId, serial = current.serialNumber, ticket = version;
+  if (Number(current.deviceType) === 3) { genSipID(); return; }
+  if (!validId(product) || Number(current.status) !== 1) return;
+  const reply = await page.read('serial', () => api.generatorDeviceNum({type:current.transport === 'TCP'?3:1}), 'iot:device:edit');
+  if (reply && ticket === version && form.value === current && ready.value && !page.state.saving
+    && current.productId === product && current.serialNumber === serial && Number(current.status) === 1) {
+    current.serialNumber = reply.data;
+  }
+}
 async function sync(){if(!ready.value||!editing.value)return;const device=copy(form.value),ticket=version;if(await page.write('iot:device:query',()=>api.deviceSynchronization(text(device.serialNumber)),true,()=>ticket===version&&ready.value&&edit.matches(device)))await load();}
 function closeConnection(){connectionVersion++;connection.value=undefined;}
 async function showConnection(){if(!ready.value||!validId(form.value.deviceId))return;closeConnection();const ticket=version,request=connectionVersion,current=form.value;const result=isSip.value?await page.read('connection',()=>createSipConfigApi(s.http).getSipconfig(text(current.productId),false),'iot:video:query'):await page.read('connection',()=>api.getMqttConnect({deviceId:current.deviceId}),'iot:device:query');if(result&&ticket===version&&request===connectionVersion&&form.value===current)connection.value=entity(result.data);}

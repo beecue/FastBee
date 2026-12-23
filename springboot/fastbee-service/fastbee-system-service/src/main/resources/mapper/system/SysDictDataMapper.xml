@@ -21,14 +21,22 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="updateBy"   column="update_by"   />
 		<result property="updateTime" column="update_time" />
 	</resultMap>
+
+    <resultMap id="SysDictDataDisplay" type="SysDictData" extends="SysDictDataResult">
+        <result property="dictLabel" column="dict_label" typeHandler="com.fastbee.system.mapper.DisplayLabelHandler"/>
+    </resultMap>
 	
 	<sql id="selectDictDataVo">
         select dict_code, dict_sort, dict_label, dict_value, dict_type, css_class, list_class, is_default, status, create_by, create_time, remark 
 		from sys_dict_data
     </sql>
 
-	<select id="selectDictDataList" parameterType="SysDictData" resultMap="SysDictDataResult">
-	    <include refid="selectDictDataVo"/>
+	<select id="selectDictDataList" parameterType="SysDictData" resultMap="SysDictDataDisplay">
+	    select d.dict_code, d.dict_sort, d.dict_label, t.zh_cn as display_source, t.en_us as display_english,
+               #{language,jdbcType=VARCHAR} as display_language,
+               d.dict_value, d.dict_type, d.css_class, d.list_class, d.is_default, d.status, d.create_by, d.create_time, d.remark
+        from sys_dict_data d
+        left join sys_dict_data_translate t on d.dict_code = t.id
 		<where>
 		    <if test="dictType != null and dictType != ''">
 				AND dict_type = #{dictType}
@@ -51,23 +59,23 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where d.status = 0 and d.dict_type = #{dictType} order by d.dict_sort asc
 	</select>
 	
-	<select id="selectDictLabel" resultType="String">
+	<select id="selectDisplayRow" resultMap="SysDictDataResult">
+        select d.dict_code, d.dict_label, t.zh_cn as dict_label_zh_cn, t.en_us as dict_label_en_us
+        from sys_dict_data d
+        left join sys_dict_data_translate t on d.dict_code = t.id
+        where d.dict_type = #{dictType} and d.dict_value = #{dictValue}
+    </select>
+
+    <select id="selectDictLabel" resultType="String">
 		select dict_label from sys_dict_data
 		where dict_type = #{dictType} and dict_value = #{dictValue}
 	</select>
 	
-	<select id="selectDictDataById" resultMap="SysDictDataResult">
-		select d.dict_code, d.dict_sort,
-			   case
-				   when #{language} = 'zh-CN' then d.dict_label
-				   when #{language} = 'en-US' then t.en_us
-				   else d.dict_label
-				   end as dict_label,
-			   d.dict_value, d.dict_type, d.css_class, d.list_class, d.is_default, d.status, d.create_by, d.create_time, d.remark
-		from sys_dict_data d
-				 left join sys_dict_data_translate t on d.dict_code = t.id
-		where d.dict_code = #{dictCode}
-	</select>
+	<!-- 按编号取管理表单原值。列表、选项和路由继续按请求语言展示。 -->
+    <select id="selectDictDataById" resultMap="SysDictDataResult">
+        <include refid="selectDictDataVo"/>
+        where dict_code = #{dictCode}
+    </select>
 
 	<select id="selectDictDataListAll" parameterType="com.fastbee.common.core.domain.entity.SysDictData" resultMap="SysDictDataResult">
 		select d.dict_code, d.dict_sort, d.dict_label, t.zh_cn as dict_label_zh_cn, t.en_us as dict_label_en_us,

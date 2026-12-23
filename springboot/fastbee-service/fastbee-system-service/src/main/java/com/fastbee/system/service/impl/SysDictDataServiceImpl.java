@@ -44,7 +44,8 @@ public class SysDictDataServiceImpl implements ISysDictDataService
     @Override
     public String selectDictLabel(String dictType, String dictValue)
     {
-        return dictDataMapper.selectDictLabel(dictType, dictValue);
+        SysDictData row = dictDataMapper.selectDisplayRow(dictType, dictValue);
+        return row == null ? null : DictUtils.displayLabel(row, SecurityUtils.getLanguage());
     }
 
     /**

@@ -19,6 +19,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         <result property="remark"    column="remark"    />
     </resultMap>
 
+    <resultMap id="LockedOwner" type="com.fastbee.iot.domain.DeviceUser" extends="DeviceUserResult">
+        <result property="delFlag" column="del_flag"/>
+    </resultMap>
+
+    <select id="lockDeviceOwners" resultMap="LockedOwner" useCache="false" flushCache="true">
+        select device_id, user_id, tenant_id, tenant_name, is_owner, del_flag
+        from iot_device_user where device_id = #{id} and is_owner = 1 for update
+    </select>
+
+    <!-- 只同步原设备实际所有者的租户，分享关系和权限不在写入列中。 -->
+    <update id="moveOwnerTenant">
+        update iot_device_user
+        set tenant_id = #{target.tenantId}, tenant_name = #{target.tenantName}
+        where device_id = #{before.deviceId} and user_id = #{before.userId}
+          and is_owner = 1 and tenant_id = #{before.tenantId}
+          and (del_flag is null or del_flag = '0')
+    </update>
+
     <resultMap type="com.fastbee.common.core.domain.entity.SysUser" id="ShareUserResult">
         <id     property="userId"       column="user_id"      />
         <result property="userName"     column="user_name"    />

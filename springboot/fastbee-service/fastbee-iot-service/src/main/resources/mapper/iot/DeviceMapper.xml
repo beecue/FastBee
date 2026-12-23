@@ -4,6 +4,90 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.fastbee.iot.mapper.DeviceMapper">
 
+    <resultMap id="SipBindingResult" type="com.fastbee.iot.mapper.DeviceMapper$SipBinding">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="device_sip_id" javaType="java.lang.String"/>
+            <arg column="channel_sip_id" javaType="java.lang.String"/>
+            <arg column="product_id" javaType="java.lang.Long"/>
+            <arg column="tenant_id" javaType="java.lang.Long"/>
+            <arg column="user_id" javaType="java.lang.Long"/>
+            <arg column="del_flag" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 不先过滤租户、用户或删除标记，避免把冲突行当成未预留。 -->
+    <select id="lockSipBindings" resultMap="SipBindingResult" useCache="false" flushCache="true">
+        select id, device_sip_id, channel_sip_id, product_id, tenant_id, user_id, del_flag
+        from sip_device_channel where device_sip_id = #{serial} for update
+    </select>
+
+    <select id="lockBindingProduct" resultType="com.fastbee.iot.domain.Product" useCache="false" flushCache="true">
+        select product_id as productId, product_name as productName, tenant_id as tenantId, tenant_name as tenantName,
+               is_sys as isSys, device_type as deviceType, status, del_flag as delFlag, img_url as imgUrl
+        from iot_product where product_id = #{id} for update
+    </select>
+
+    <!-- 外置部署专用，随设备事务提交事实快照。这里只存类型 5，不写入事件查询表。 -->
+    <insert id="queueSipOnline">
+        insert into iot_sip_online_outbox
+            (destination, phase, device_id, device_name, serial_number, user_id, user_name,
+             tenant_id, tenant_name, occurred_at)
+        values (#{store}, 'P', #{event.deviceId}, #{event.deviceName}, #{event.serialNumber},
+                #{event.userId}, #{event.userName}, #{event.tenantId}, #{event.tenantName}, #{event.createTime})
+    </insert>
+
+    <!-- 保留可用索引的等值条件，再按字节比较，拒绝 ascii_bin 下与目标仅差尾空格的存量值。 -->
+    <select id="pendingSipOnline" resultType="com.fastbee.iot.domain.DeviceLog" useCache="false" flushCache="true">
+        select delivery_id as logId, device_id as deviceId, device_name as deviceName, serial_number as serialNumber,
+               user_id as userId, user_name as userName, tenant_id as tenantId, tenant_name as tenantName,
+               occurred_at as createTime
+        from iot_sip_online_outbox
+        where destination = #{store} and phase = 'P' and ticket is null
+          and binary destination = binary #{store}
+        <if test="deviceId != null">and device_id = #{deviceId}</if>
+        order by delivery_id limit 32
+    </select>
+
+    <!-- 领取和确认各自独立提交。I 也表示可能已写成功，绝不按超时盲重发。 -->
+    <update id="claimSipOnline">
+        update iot_sip_online_outbox set phase = 'I', ticket = #{ticket}
+        where destination = #{store} and delivery_id = #{id} and phase = 'P' and ticket is null
+          and binary destination = binary #{store}
+          and char_length(#{ticket}) = 36
+    </update>
+
+    <update id="acknowledgeSipOnline">
+        update iot_sip_online_outbox set phase = 'D'
+        where destination = #{store} and delivery_id = #{id} and phase = 'I' and ticket = #{ticket} and char_length(ticket) = 36
+          and binary destination = binary #{store} and binary ticket = binary #{ticket}
+    </update>
+
+    <select id="lockSipRegistration" resultMap="DeviceResult" useCache="false" flushCache="true">
+        select device_id, device_name, serial_number, product_id, tenant_id, tenant_name, user_id, user_name, status
+        from iot_device
+        where device_id = #{id} and (del_flag is null or del_flag = '0') for update
+    </select>
+
+    <!-- 仅处理这次注册的设备，不传播到网关下的其他行，也不回填旧定位快照。 -->
+    <update id="markSipOnline">
+        update iot_device
+        set status = 3
+        <if test="ip != null">
+            , active_time = coalesce(active_time, current_timestamp)
+            , network_ip = case when location_way = 1 then #{ip} else network_ip end
+        </if>
+        where device_id = #{before.deviceId} and serial_number = #{before.serialNumber}
+          and product_id = #{before.productId} and tenant_id = #{before.tenantId}
+          and user_id = #{before.userId} and status = #{before.status} and status in (1, 4)
+          and (del_flag is null or del_flag = '0')
+    </update>
+
+    <select id="lockDeviceForEdit" resultMap="DeviceResult" useCache="false" flushCache="true">
+        select device_id, serial_number, product_id, user_id, tenant_id, status
+        from iot_device where device_id = #{id} and (del_flag is null or del_flag = '0') for update
+    </select>
+
     <select id="selectVisibleLogDeviceIds" resultType="java.lang.Long">
         select d.device_id
         from iot_device d

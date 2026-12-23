@@ -30,6 +30,8 @@ public class TokenService {
     @Value("${token.header:Authorization}") private String header = "Authorization";
     @Value("${token.expireTime:30}") private int expireTime = 30;
     @Autowired private ISysUserService userService;
+    @Autowired private BootstrapService bootstrapService;
+    static final String BOOTSTRAP_PHASE = "install.bootstrap.phase";
     @Autowired private SysPermissionService permissionService;
     @Autowired private ClientTokenService clientTokenService;
 
@@ -59,6 +61,10 @@ public class TokenService {
             }
             // 角色、菜单、数据范围与禁用/改密状态以当前数据库值为准，不信任旧缓存授权。
             login.setUser(current);
+            if (!bootstrapService.restore(login, session.get(BOOTSTRAP_PHASE))) {
+                delLoginUser(token);
+                return null;
+            }
             login.setDeptId(current.getDeptId());
             login.setPermissions(permissionService.getMenuPermission(current));
             PasswordPolicy.requiresChange(login);
@@ -94,10 +100,15 @@ public class TokenService {
     }
 
     public String createToken(LoginUser loginUser) {
+        String phase = bootstrapService.issue(loginUser);
         PasswordPolicy.requiresChange(loginUser);
         long timeout = Boolean.TRUE.equals(loginUser.getNeverExpire()) ? -1 : expireTime * 60L;
         String token = StpUtil.createLoginSession(loginUser.getUserId(), new SaLoginParameter()
                 .setIsShare(false).setTimeout(timeout).setActiveTimeout(-1));
+        if (phase != null) {
+            // 缺标记的引导会话恢复时一律拒绝。普通会话沿用原格式。
+            StpUtil.getStpLogic().getTokenSessionByToken(token, true).set(BOOTSTRAP_PHASE, phase);
+        }
         loginUser.setToken(token);
         loginUser.setRequestToken(token);
         setUserAgent(loginUser);

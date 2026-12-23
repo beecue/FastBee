@@ -1,14 +1,9 @@
 @echo off
-echo.
-echo [��Ϣ] ʹ��Jar��������Web���̡�
-echo.
-
-cd %~dp0
-cd ../fastbee-admin/target
-
-set JAVA_OPTS=-Xms256m -Xmx1024m -XX:MetaspaceSize=128m -XX:MaxMetaspaceSize=512m
-
-java -jar %JAVA_OPTS% fastbee-admin.jar
-
-cd bin
-pause
+setlocal EnableExtensions DisableDelayedExpansion
+set "FB_SCRIPT=%~dp0..\fastbee.bat"
+set "FB_MODE=dev"
+set "FB_ACTION="
+if not "%~1"=="" exit /b 2
+if not "%~2"=="" exit /b 2
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command "$s=[IO.File]::ReadAllText($env:FB_SCRIPT); & ([scriptblock]::Create($s.Substring($s.LastIndexOf('# FASTBEE_PS'))))"
+exit /b %errorlevel%

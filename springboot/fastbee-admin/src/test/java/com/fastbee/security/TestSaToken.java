@@ -18,9 +18,12 @@ import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.framework.interceptor.SessionPermissionInterceptor;
 import com.fastbee.framework.security.service.SessionPermissionService;
+import com.fastbee.framework.web.service.BootstrapService;
+import com.fastbee.system.mapper.SysUserMapper;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.HandlerMethod;
@@ -38,6 +41,17 @@ final class TestSaToken {
     private static StpInterface previousPermissions;
     private static cn.dev33.satoken.serializer.SaSerializerTemplate previousSerializer;
     private TestSaToken() { }
+
+    /** 普通账号沿用真实引导状态校验，仅替代数据库的状态读取。 */
+    static void useOrdinaryAccount(Object... targets) {
+        SysUserMapper users = mock(SysUserMapper.class);
+        when(users.bootstrapState(anyLong())).thenReturn(new SysUserMapper.BootstrapState("N", null));
+        BootstrapService bootstrap = new BootstrapService(users);
+        for (Object target : targets) {
+            ReflectionTestUtils.setField(target, "bootstrapService", bootstrap);
+        }
+    }
+
     static void start() {
         if (dao != null) return;
         previousConfig = SaManager.getConfig(); previousDao = SaManager.getSaTokenDao();

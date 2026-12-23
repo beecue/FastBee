@@ -27,18 +27,19 @@
 		<result property="remark"         column="remark"         />
 	</resultMap>
 
+    <resultMap id="SysMenuDisplay" type="SysMenu" extends="SysMenuResult">
+        <result property="menuName" column="menu_name" typeHandler="com.fastbee.system.mapper.DisplayLabelHandler"/>
+    </resultMap>
+
 	<sql id="selectMenuVo">
         select menu_id, menu_name, parent_id, order_num, path, component, `query`, is_frame, is_cache, menu_type, visible, status, ifnull(perms,'') as perms, icon, create_time 
 		from sys_menu
     </sql>
     
-    <select id="selectMenuList" parameterType="SysMenu" resultMap="SysMenuResult">
+    <select id="selectMenuList" parameterType="SysMenu" resultMap="SysMenuDisplay">
 		select distinct m.menu_id,
-		case
-		when #{language} = 'zh-CN' then m.menu_name
-		when #{language} = 'en-US' then t.en_us
-		else m.menu_name
-		end as menu_name,
+		m.menu_name, t.zh_cn as display_source, t.en_us as display_english,
+               #{language,jdbcType=VARCHAR} as display_language,
 		m.parent_id, m.order_num, m.path, m.component, m.query, m.is_frame, m.is_cache, m.menu_type, m.visible, m.status, ifnull(m.perms,'') as perms, m.icon, m.create_time
 		from sys_menu m
 		left join sys_menu_translate t on m.menu_id = t.id
@@ -56,14 +57,10 @@
 		order by parent_id, order_num
 	</select>
 	
-	<select id="selectMenuTreeAll" resultMap="SysMenuResult">
+	<select id="selectMenuTreeAll" resultMap="SysMenuDisplay">
 		select distinct m.menu_id, m.parent_id,
-						case
-							when #{language} = 'zh-CN' then m.menu_name
-							when #{language} = 'en-US' then t.en_us
-							else m.menu_name
-							end as menu_name,
-						m.menu_name as zn_ch,t.en_us,
+						m.menu_name, t.zh_cn as display_source, t.en_us as display_english,
+               #{language,jdbcType=VARCHAR} as display_language,
 						m.path, m.component, m.query, m.visible, m.status, COALESCE(m.perms,'') as perms, m.is_frame, m.is_cache, m.menu_type, m.icon, m.order_num, m.create_time
 		from sys_menu m
 				 left join sys_menu_translate t on m.menu_id = t.id
@@ -71,13 +68,10 @@
 		order by m.parent_id, m.order_num
 	</select>
 	
-	<select id="selectMenuListByUserId" parameterType="SysMenu" resultMap="SysMenuResult">
+	<select id="selectMenuListByUserId" parameterType="SysMenu" resultMap="SysMenuDisplay">
 		select distinct m.menu_id, m.parent_id,
-		case
-		when #{language} = 'zh-CN' then m.menu_name
-		when #{language} = 'en-US' then t.en_us
-		else m.menu_name
-		end as menu_name,
+		m.menu_name, t.zh_cn as display_source, t.en_us as display_english,
+               #{language,jdbcType=VARCHAR} as display_language,
 		m.path, m.component, m.`query`, m.visible, m.status, ifnull(m.perms,'') as perms, m.is_frame, m.is_cache, m.menu_type, m.icon, m.order_num, m.create_time
 		from sys_menu m
 		left join sys_role_menu rm on m.menu_id = rm.menu_id
@@ -97,14 +91,10 @@
 		order by m.parent_id, m.order_num
 	</select>
     
-    <select id="selectMenuTreeByUserId" resultMap="SysMenuResult">
+    <select id="selectMenuTreeByUserId" resultMap="SysMenuDisplay">
 		select distinct m.menu_id, m.parent_id,
-						case
-							when #{language} = 'zh-CN' then m.menu_name
-							when #{language} = 'en-US' then t.en_us
-							else m.menu_name
-							end as menu_name,
-						m.menu_name as zn_ch,t.en_us,
+						m.menu_name, t.zh_cn as display_source, t.en_us as display_english,
+               #{language,jdbcType=VARCHAR} as display_language,
 						m.path, m.component, m.query, m.visible, m.status, COALESCE(m.perms,'') as perms, m.is_frame, m.is_cache, m.menu_type, m.icon, m.order_num, m.create_time
 		from sys_menu m
 				 left join sys_role_menu rm on m.menu_id = rm.menu_id
@@ -150,19 +140,11 @@
 		where m.status = '0' and rm.role_id = #{roleId}
 	</select>
 	
-	<select id="selectMenuById" resultMap="SysMenuResult">
-		select distinct m.menu_id,
-						case
-							when #{language} = 'zh-CN' then m.menu_name
-							when #{language} = 'en-US' then t.en_us
-							else m.menu_name
-							end as menu_name,
-						m.menu_name as zn_ch,t.en_us,
-						m.parent_id, m.order_num, m.path, m.component, m.query, m.is_frame, m.is_cache, m.menu_type, m.visible, m.status, COALESCE(m.perms, '') as perms, m.icon, m.create_time
-		from sys_menu m
-				 left join sys_menu_translate t on m.menu_id = t.id
-		where m.menu_id = #{menuId}
-	</select>
+	<!-- 按编号取管理表单原值。列表、选项和路由继续按请求语言展示。 -->
+    <select id="selectMenuById" resultMap="SysMenuResult">
+        <include refid="selectMenuVo"/>
+        where menu_id = #{menuId}
+    </select>
 	
 	<select id="hasChildByMenuId" resultType="Integer">
 	    select count(1) from sys_menu where parent_id = #{menuId}  

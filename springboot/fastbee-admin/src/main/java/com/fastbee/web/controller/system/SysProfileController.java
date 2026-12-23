@@ -50,6 +50,9 @@ public class SysProfileController extends BaseController
     private TokenService tokenService;
 
     @Autowired
+    private com.fastbee.framework.web.service.BootstrapService bootstrapService;
+
+    @Autowired
     private IUserSocialProfileService iUserSocialProfileService;
 
     /**
@@ -154,6 +157,10 @@ public class SysProfileController extends BaseController
             return error(MessageUtils.message("user.update.failed.password.same"));
         }
         newPassword = SecurityUtils.encryptPassword(newPassword);
+        // 引导改密必须先切断所有旧会话，当前会话也不能就地解限。
+        if (bootstrapService.changeIfPending(loginUser, password, newPassword)) {
+            return success();
+        }
         if (userService.resetUserPwd(userName, newPassword) > 0)
         {
             // 更新缓存用户密码

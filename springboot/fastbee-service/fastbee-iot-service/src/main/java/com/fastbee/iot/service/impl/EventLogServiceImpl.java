@@ -1,6 +1,7 @@
 package com.fastbee.iot.service.impl;
 
 import java.util.List;
+import com.fastbee.iot.model.EventLogScope;
 import com.fastbee.common.utils.DateUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -24,12 +25,13 @@ public class EventLogServiceImpl implements IEventLogService
      * 查询事件日志
      * 
      * @param logId 事件日志主键
+     * @param scope 服务端当前范围，只有全局不限设备时为 null
      * @return 事件日志
      */
     @Override
-    public EventLog selectEventLogByLogId(Long logId)
+    public EventLog selectEventLogByLogId(Long logId, EventLogScope scope)
     {
-        return eventLogMapper.selectEventLogByLogId(logId);
+        return eventLogMapper.selectEventLogByLogId(logId, scope);
     }
 
     /**
@@ -39,9 +41,9 @@ public class EventLogServiceImpl implements IEventLogService
      * @return 事件日志
      */
     @Override
-    public List<EventLog> selectEventLogList(EventLog eventLog)
+    public List<EventLog> selectEventLogList(EventLog eventLog, EventLogScope scope)
     {
-        return eventLogMapper.selectEventLogList(eventLog);
+        return eventLogMapper.selectEventLogList(eventLog, scope);
     }
 
     /**
