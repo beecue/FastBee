@@ -262,9 +262,7 @@ public class MqttMessagePublishImpl implements IMqttMessagePublish {
      */
     @Override
     public void publishStatus(Long productId, String deviceNum, int deviceStatus, int isShadow, int rssi) {
-        String message = "{\"status\":" + deviceStatus + ",\"isShadow\":" + isShadow + ",\"rssi\":" + rssi + "}";
-        String topic = topicsUtils.buildTopic(productId, deviceNum, TopicType.STATUS_POST);
-        mqttClient.publish(1, false, topic, message);
+        remoteManager.publishStatus(productId, deviceNum, deviceStatus, isShadow, rssi);
     }
 
 

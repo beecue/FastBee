@@ -15,7 +15,6 @@ import com.fastbee.iot.service.IEventLogService;
 import com.fastbee.iot.tsdb.service.ILogService;
 import com.fastbee.mq.model.ReportDataBo;
 import com.fastbee.mq.service.IDataHandler;
-import com.fastbee.mq.service.IMqttMessagePublish;
 import com.fastbee.mqtt.manager.MqttRemoteManager;
 import com.fastbee.mqtt.model.PushMessageBo;
 import lombok.extern.slf4j.Slf4j;
@@ -39,8 +38,6 @@ public class DataHandlerImpl implements IDataHandler {
     private IDeviceService deviceService;
     @Resource
     private IEventLogService eventLogService;
-    @Resource
-    private IMqttMessagePublish messagePublish;
 
     @Resource
     private MqttRemoteManager remoteManager;
@@ -133,7 +130,7 @@ public class DataHandlerImpl implements IDataHandler {
             device.setSerialNumber(bo.getSerialNumber());
             deviceService.reportDevice(device, deviceEntity);
             // 发布设备状态
-            messagePublish.publishStatus(bo.getProductId(), bo.getSerialNumber(), 3, deviceEntity.getIsShadow(), device.getRssi());
+            remoteManager.publishStatus(bo.getProductId(), bo.getSerialNumber(), 3, deviceEntity.getIsShadow(), device.getRssi());
         } catch (Exception e) {
             log.error("接收设备信息，解析数据时异常 message={}", e.getMessage());
             throw new ServiceException(e.getMessage(), 1);

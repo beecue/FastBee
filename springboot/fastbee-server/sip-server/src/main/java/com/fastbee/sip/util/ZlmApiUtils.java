@@ -6,10 +6,8 @@ import com.alibaba.fastjson.JSONObject;
 import com.fastbee.common.utils.file.FileUploadUtils;
 import com.fastbee.sip.domain.MediaServer;
 import com.fastbee.sip.model.ZlmMediaServer;
-import com.fastbee.sip.service.IMediaServerService;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.*;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
@@ -25,9 +23,6 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class ZlmApiUtils {
-    @Autowired
-    private IMediaServerService mediaServerService;
-
     private final int[] udpPortRangeArray = new int[2];
     private OkHttpClient client;
     private int currentPort = 0;

@@ -32,6 +32,15 @@ public class MqttRemoteManager {
     private PubMqttClient pubMqttClient;
 
     /**
+     * 通过发布客户端发送状态，保留 QoS 1，避免上报处理器反向依赖指令下发服务。
+     */
+    public void publishStatus(Long productId, String serialNumber, int deviceStatus, int isShadow, int rssi) {
+        String message = "{\"status\":" + deviceStatus + ",\"isShadow\":" + isShadow + ",\"rssi\":" + rssi + "}";
+        String topic = topicsUtils.buildTopic(productId, serialNumber, TopicType.STATUS_POST);
+        pubMqttClient.publish(1, false, topic, message);
+    }
+
+    /**
      * 推送设备状态
      * @param serialNumber 设备
      * @param status 状态
