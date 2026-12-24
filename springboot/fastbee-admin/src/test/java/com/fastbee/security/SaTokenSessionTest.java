@@ -1,6 +1,10 @@
 package com.fastbee.security;
 
 import cn.dev33.satoken.SaManager;
+import cn.dev33.satoken.exception.SaTokenException;
+import cn.dev33.satoken.serializer.SaSerializerTemplate;
+import cn.dev33.satoken.serializer.impl.SaSerializerTemplateForJdkUseBase64;
+import cn.dev33.satoken.session.SaSession;
 import cn.dev33.satoken.stp.StpUtil;
 import com.fastbee.common.constant.Constants;
 import com.fastbee.common.core.domain.entity.SysUser;
@@ -8,6 +12,7 @@ import com.fastbee.common.core.domain.model.LoginUser;
 import com.fastbee.common.core.domain.model.MqttClientPrincipal;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.utils.SecurityUtils;
+import com.fastbee.framework.config.SecurityConfig;
 import com.fastbee.framework.web.service.ClientTokenService;
 import com.fastbee.framework.web.service.SysPermissionService;
 import com.fastbee.framework.web.service.TokenService;
@@ -21,8 +26,10 @@ import com.fastbee.system.service.ISysUserService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
 import org.junit.*;
+import org.springframework.boot.devtools.restart.classloader.RestartClassLoader;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestContextHolder;
+import java.net.URL;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import static org.junit.Assert.*;
@@ -167,6 +174,30 @@ public class SaTokenSessionTest {
             verify(unavailable,times(1)).get(anyString()); verifyNoInteractions(users);
         } finally { SaManager.setSaTokenDao(original); }
     }
+    @Test public void devToolsRestoresSessionWithCurrentApplicationTypes() throws Exception {
+        String token = tokens.createToken(login());
+        var session = StpUtil.getStpLogic().getTokenSessionByToken(token, false);
+        var original = new SaSerializerTemplateForJdkUseBase64();
+        String stored = original.objectToString(session);
+        // IDEA 热重启时 Sa-Token 在父加载器中，业务类由新的应用加载器定义。
+        var urls = new URL[]{SecurityConfig.class.getProtectionDomain().getCodeSource().getLocation(),
+                LoginUser.class.getProtectionDomain().getCodeSource().getLocation()};
+        try (var restart = new RestartClassLoader(getClass().getClassLoader(), urls)) {
+            var config = restart.loadClass(SecurityConfig.class.getName());
+            var loginType = restart.loadClass(LoginUser.class.getName());
+            assertNotSame(LoginUser.class, loginType);
+            var serializer = (SaSerializerTemplate) config.getMethod("saSessionSerializer")
+                    .invoke(config.getConstructor().newInstance());
+            var restored = (SaSession) serializer.stringToObject(stored);
+            Object value = restored.get(Constants.LOGIN_USER_KEY);
+            assertSame(restart, value.getClass().getClassLoader());
+            assertSame(loginType, value.getClass());
+            assertEquals(token, loginType.getMethod("getToken").invoke(value));
+            assertNull(serializer.bytesToObject(null));
+            assertThrows(SaTokenException.class, () -> serializer.bytesToObject(new byte[]{1, 2, 3}));
+        }
+    }
+
     @Test public void officialRedisAdapterRoundTripsTheCompleteTypedSessionWithoutAConnection() {
         LoginUser login=login(); login.setNeedChangePwd(true); login.setLanguage("en-US");
         com.fastbee.common.core.domain.entity.SysRole role=new com.fastbee.common.core.domain.entity.SysRole();
