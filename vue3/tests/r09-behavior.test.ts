@@ -161,3 +161,31 @@ test('R09 设备事件日志保留模式、备注、枚举单位和嵌套索引�
 
 test('R09 设备摘要保留原JSON、只读编辑器和二维码原载荷，改密后拒绝复制',async()=>{const f=fixture();f.handlers.set('GET /iot/device/7',()=>reply({...controlledDevice,summary:'{"原始嵌套":{"值":0},"html":"<img src=x>"}'}));await route(f,'/fixture?deviceId=7');const m=await f.mount('views/iot/device/device-edit.vue'),prior=Object.getOwnPropertyDescriptor(globalThis,'navigator'),copied:string[]=[];Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async(value:string)=>{copied.push(value);}}}});try{const v=m.mount() as unknown as {showSummary():void;summaryOpen:boolean;summaryText:string;summaryQr:string;copyInfo(kind:'summary'|'connection'):Promise<void>};await settle();v.showSummary();await settle();assert.equal(v.summaryOpen,true);assert.deepEqual(JSON.parse(v.summaryText),{'原始嵌套':{'值':0},html:'<img src=x>'});assert.deepEqual(JSON.parse(v.summaryQr),{type:1,deviceNumber:'SERIAL7',productId:9});assert.ok(f.editors.some(editor=>editor.content===v.summaryText&&editor.readonlyValue));await v.copyInfo('summary');assert.deepEqual(copied,[v.summaryText]);f.s.user.needChangePwd=true;await settle();await v.copyInfo('summary');assert.equal(copied.length,1);}finally{if(prior)Object.defineProperty(globalThis,'navigator',prior);else Reflect.deleteProperty(globalThis,'navigator');m.unmount();assert.ok(f.editors.every(editor=>editor.destroyed));}});
 test('R09 连接参数复制保留原MQTT字段，不把额外返回值送入剪贴板',async()=>{const f=fixture();f.handlers.set('GET /iot/device/7',()=>reply({...controlledDevice,transport:'MQTT'}));const data={clientId:'CONTROLLED-CLIENT',username:'CONTROLLED-USER',passwd:'CONTROLLED-PASSWORD',subscribeTopic:'/9/SERIAL7/function/get',reportTopic:'/9/SERIAL7/function/post',port:1883,extra:'原始额外数据'};f.handlers.set('GET /iot/device/getMqttConnectData',()=>reply(data));await route(f,'/fixture?deviceId=7');const m=await f.mount('views/iot/device/device-edit.vue'),prior=Object.getOwnPropertyDescriptor(globalThis,'navigator'),copied:string[]=[];Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async(value:string)=>{copied.push(value);}}}});try{const v=m.mount() as unknown as {showConnection():Promise<void>;copyInfo(kind:'summary'|'connection'):Promise<void>};await settle();await v.showConnection();await v.copyInfo('connection');const {extra,...expected}=data;assert.deepEqual(JSON.parse(copied[0]!),expected);assert.equal(copied.length,1);assert.ok(m.text().includes(f.s.t('iot.connection')));}finally{if(prior)Object.defineProperty(globalThis,'navigator',prior);else Reflect.deleteProperty(globalThis,'navigator');m.unmount();}});
+
+test('R09 选择器复选框独立切换，行点击仍可选中，不重复选取或越过禁用行',async()=>{
+ for(const multiple of [false,true]){
+  const f=fixture(),rows=[{id:1,name:'一'},{id:2,name:'二'},{id:3,name:'禁用'}];
+  const m=await f.mount('components/IotPicker.vue',{title:'iot.title.device',pk:'id',nameKey:'name',permission:'iot:device:list',multiple,list:async()=>reply(rows).body,selectable:(row:Entity)=>row.id!==3});
+  try{
+   const v=m.mount() as unknown as {selected:Entity[]};
+   await settle();
+   const selection=()=>v.selected.map(row=>row.id);
+   const clickRow=all(m.container).find(node=>typeof node.props.onRowClick==='function')?.props.onRowClick as (row:Entity)=>void;
+   assert.equal(typeof clickRow,'function');
+   async function check(index:number,value:boolean){
+    const boxes=all(m.container).filter(node=>typeof node.props.onChange==='function'&&typeof node.props['model-value']==='boolean');
+    const box=boxes[index];
+    assert.ok(box);
+    let stopped=false;
+    (box.props.onClick as (e:{stopPropagation:()=>void})=>void)({stopPropagation(){stopped=true;}});
+    assert.equal(stopped,true);
+    (box.props.onChange as (value:boolean)=>void)(value);
+    await settle();
+   }
+   await check(0,true);assert.deepEqual(selection(),[1]);
+   await check(0,false);assert.deepEqual(selection(),[]);
+   clickRow(rows[0]);await check(1,true);assert.deepEqual(selection(),multiple?[1,2]:[2]);
+   clickRow(rows[2]);await check(2,true);assert.deepEqual(selection(),multiple?[1,2]:[2]);
+  }finally{m.unmount();}
+ }
+});

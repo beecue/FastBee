@@ -81,6 +81,22 @@ public class R09IotMessagesTest {
         for (Locale locale : locales) { LocaleContextHolder.setLocale(locale); assertEquals(MessageUtils.message("r09.device.missing"), assertThrows(ServiceException.class, () -> service.updateDevice(input)).getMessage()); }
         verify(mapper, never()).updateDevice(any()); verify(mapper, never()).insertDevice(any());
     }
+    @Test public void duplicateDeviceCreationReportsSerialInBothLanguages() throws Exception {
+        var service = new DeviceServiceImpl();
+        var mapper = mock(DeviceMapper.class);
+        inject(service, "deviceMapper", mapper);
+        var device = new Device();
+        device.setSerialNumber("TESTSN123");
+        when(mapper.selectDeviceBySerialNumber(device.getSerialNumber())).thenReturn(new Device());
+
+        for (Locale locale : locales) {
+            LocaleContextHolder.setLocale(locale);
+            var error = assertThrows(ServiceException.class, () -> service.insertDevice(device));
+            assertTrue(error.getMessage().contains(device.getSerialNumber()));
+            assertTrue(error.getMessage().contains(Locale.US.equals(locale) ? "already exists" : "已经存在"));
+        }
+        verify(mapper, never()).insertDevice(any());
+    }
     @Test public void duplicateDeviceSerialKeepsCodeDataAndOriginalSerial() throws Exception {
         var service = new DeviceServiceImpl(); var mapper = mock(DeviceMapper.class); inject(service, "deviceMapper", mapper);
         var previous = new Device(); previous.setSerialNumber("PREVIOUS"); var input = new Device(); input.setDeviceId(7L); input.setSerialNumber("原始-SERIAL-7");

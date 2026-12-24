@@ -1,7 +1,8 @@
-import areaData from 'element-china-area-data/dist/app.commonjs.js';
-const {regionData,CodeToText}=areaData;
+import * as areaData from 'element-china-area-data/dist/app.commonjs.js';
 import {text,type Entity} from '../types/admin';
 import {copy} from './iot';
+// Vite 预构建会展开此 CommonJS 包的命名导出，Node 则将其放在 default 下。
+const { regionData, CodeToText } = areaData.default ?? areaData;
 export {regionData};
 /** 使用旧锁定版全量地域数据，名称路径和编号前缀沿用旧页面。 */
 export function generationPayload(form:Entity):Entity|undefined {
