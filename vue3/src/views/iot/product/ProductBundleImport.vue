@@ -6,6 +6,7 @@ import { createProductBundleApi, type BundleResult, type TemplateKind } from '..
 import { createProductApi } from '../../../api/iot/product';
 import { useServices } from '../../../core/services';
 import { useIotPage, validId } from '../../../core/iot';
+import { markDeviceListChanged } from '../device/list-version';
 import { errorText, isRecord, type Id } from '../../../types';
 import { text, type Entity } from '../../../types/admin';
 
@@ -139,7 +140,10 @@ async function submit(dryRun: boolean) {
     if (!active || source !== file.value || id !== (target.value || undefined)) return;
     if (!response) throw new Error(t('request.failed'));
     result.value = response;
-    if (done.value) emit('success');
+    if (done.value) {
+      if (response.deviceCount > 0 && allowed('iot:device:list')) markDeviceListChanged(s);
+      emit('success');
+    }
   } catch (e) {
     if (active) error.value = errorText(e);
   } finally {

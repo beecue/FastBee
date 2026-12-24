@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { all, buttons, click, fixture, reply, route } from './r09-fixture';
 import { settle, type MemoryNode } from './memory-renderer';
 import { createProductBundleApi } from '../src/api/iot/productBundle';
+import { deviceListVersion } from '../src/views/iot/device/list-version';
 
 const path = '/iot/product/importBundle';
 const component = 'views/iot/product/ProductBundleImport.vue';
@@ -89,10 +90,12 @@ test('切换目标、替换文件或取消确认不会误提交，成功后不�
     f.s.confirm = async () => false;
     await click(button('确认导入'));
     assert.equal(posts().length, 3);
+    assert.equal(deviceListVersion(f.s), 0);
     f.s.confirm = async () => true;
     const submit = button('确认导入');
     await Promise.all([click(submit), click(submit)]);
     assert.equal(saved, 1);
+    assert.equal(deviceListVersion(f.s), 1);
     assert.equal(posts().length, 4);
     assert.ok(m.text().includes('导入成功'));
   } finally { m.unmount(); }

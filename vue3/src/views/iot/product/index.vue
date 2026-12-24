@@ -1,12 +1,38 @@
 <script setup lang="ts">
 import { Monitor, MoreFilled, Plus, Upload, View } from '@element-plus/icons-vue';
 import IotCatalog from '../IotCatalog.vue';
-import {ref} from 'vue';import {useServices} from '../../../core/services';import {createAdminList} from '../../../core/admin';import {useIotPage,copy} from '../../../core/iot';import {createProductApi} from '../../../api/iot/product';import {text,type Entity} from '../../../types/admin';import AdminGrid from '../../../components/AdminGrid.vue';
+import {ref, watch} from 'vue';import {useServices} from '../../../core/services';import {createAdminList} from '../../../core/admin';import {useIotPage,copy} from '../../../core/iot';import {createProductApi} from '../../../api/iot/product';import {text,type Entity} from '../../../types/admin';import AdminGrid from '../../../components/AdminGrid.vue';
 import ProductBundleImport from './ProductBundleImport.vue';
+import { productListVersion } from './list-version';
 
 const bundleOpen = ref(false);
 const view = ref('cards');
-const s=useServices(),api=createProductApi(s.http),page=useIotPage(s,'iot:product:list'),sdk=ref(false),model=createAdminList(s,{title:'iot.title.product',pk:'productId',extraDicts:['iot_network_method'],permission:'iot:product',selection:false,filters:[{key:'productName',label:'iot.field.productName'},{key:'categoryName',label:'iot.field.categoryName'},{key:'status',label:'fields.status',kind:'select',dict:'iot_product_status',valueType:'number'}],columns:[{key:'imgUrl',label:'iot.field.imgUrl',kind:'image'},...['productName','productId','categoryName','status','deviceType','transport','createTime'].map(key=>({key,label:'iot.field.'+key,...(key==='status'?{dict:'iot_product_status'}:key==='deviceType'?{dict:'iot_device_type'}:{})}))],list:api.listProduct});
+let requestedVersion: number;
+let loadedVersion: number | undefined;
+const s=useServices(),api=createProductApi(s.http),page=useIotPage(s,'iot:product:list'),sdk=ref(false),model=createAdminList(s,{title:'iot.title.product',pk:'productId',extraDicts:['iot_network_method'],permission:'iot:product',selection:false,filters:[{key:'productName',label:'iot.field.productName'},{key:'categoryName',label:'iot.field.categoryName'},{key:'status',label:'fields.status',kind:'select',dict:'iot_product_status',valueType:'number'}],columns:[{key:'imgUrl',label:'iot.field.imgUrl',kind:'image'},...['productName','productId','categoryName','status','deviceType','transport','createTime'].map(key=>({key,label:'iot.field.'+key,...(key==='status'?{dict:'iot_product_status'}:key==='deviceType'?{dict:'iot_device_type'}:{})}))],
+  list(query) {
+    requestedVersion = productListVersion(s);
+    loadedVersion = undefined;
+    return api.listProduct(query);
+  },
+});
+
+// AdminList 在会话和请求代次校验通过后才写入 rows，已中断的加载不计入已读版本。
+watch(() => model.state.rows, () => {
+  if (model.state.loading && !model.state.error) loadedVersion = requestedVersion;
+}, { flush: 'sync' });
+
+function refreshAfterEdit() {
+  if (!page.state.active || !page.allowed()) return;
+  const latest = productListVersion(s);
+  if (loadedVersion === latest || (model.state.loading && requestedVersion === latest)) return;
+  model.state.rows = [];
+  void model.load();
+}
+
+watch(() => productListVersion(s), refreshAfterEdit);
+page.onStart(refreshAfterEdit);
+
 function edit(row?:Entity,activeName='basic'){if(!page.allowed(row?'iot:product:edit':'iot:product:add'))return;s.router.push({path:'/iot/product-edit',query:{productId:text(row?.productId??0),pageNum:model.state.query.pageNum,activeName}});}
 async function publish(row:Entity,status:number){const product=copy(row),permission=status===2?'iot:product:add':'iot:product:edit';let message=s.t('iot.confirmPublish');if(status===1){const count=await page.read('count:'+text(product.productId),()=>api.deviceCount(text(product.productId)),'iot:product:query');if(!count)return;message=s.t('iot.confirmUnpublish',{count:Number(count.data??0)});}if(await page.write('iot:product:add',()=>api.changeProductStatus({productId:product.productId,status,deviceType:product.deviceType}),message,()=>page.allowed(permission)))await model.load();}
 async function remove(row:Entity){const id=text(row.productId);if(await page.write('iot:product:edit',()=>api.delProduct(id),true))await model.load();}

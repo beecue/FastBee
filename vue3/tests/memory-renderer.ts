@@ -15,8 +15,8 @@ let serial=0;
 export async function compileClient(filename:string, mapKey='controlled-key', aliases:Record<string,string>={}):Promise<Component> {
   const plugin:Plugin={name:'r08-controlled-client',setup(builder){
     builder.onResolve({filter:/^@\//},args=>{const file=aliases[args.path]??resolve(root,'src',args.path.slice(2));const target=/\.\w+$/.test(file)?file:file+'.ts';return /\/core\/services$/.test(args.path)?{path:pathToFileURL(target).href,external:true}:{path:target};});
-    // 列表与编辑 SFC 分开编译，共用生产环境的设备版本模块。
-    builder.onResolve({filter:/^\.\/list-version$/},args=>({path:pathToFileURL(resolve(args.resolveDir,'list-version.ts')).href,external:true}));
+    // 列表、编辑页和联合导入抽屉分开编译，共用对应的列表版本模块。
+    builder.onResolve({filter:/^(?:\.|\.\.\/device)\/list-version$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/core\/services$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/core\/(?:iot-mqtt|iot-sdk)$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));
     builder.onResolve({filter:/utils\/sanitize$/},args=>({path:pathToFileURL(resolve(args.resolveDir,args.path+'.ts')).href,external:true}));

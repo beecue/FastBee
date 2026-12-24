@@ -25,7 +25,11 @@ const model = createAdminList(s, {
     resultVersion = undefined;
     requestedVersion = currentVersion();
     const result = await api.listDeviceShort({ ...query, params: { ...entity(query.params) } });
-    return { ...result, rows: entities(result.rows).filter(row => Number(row.deviceId) !== 118), total: Math.max(0, Number(result.total ?? 0) - 1) };
+    const items = entities(result.rows);
+    const rows = items.filter(row => Number(row.deviceId) !== 118);
+    // 只有当前页包含全部结果时才能按可见行数计数。跨页时保留服务端总数，避免隐藏末页入口。
+    const total = Number(result.total ?? items.length);
+    return { ...result, rows, total: total === items.length ? rows.length : total };
   },
 });
 

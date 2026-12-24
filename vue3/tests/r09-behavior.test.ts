@@ -10,6 +10,107 @@ test('R09 平台编辑保留原回调字段和密钥，失败不清空原值',as
 test('R09 分组跨页设备选择保留原集合并使用同一所属用户查询',async()=>{const f=fixture(),group=reactive({groupId:3,userId:1,groupName:'原始组'});f.handlers.set('GET /iot/group/getDeviceIds/3',()=>reply([7,9]));f.handlers.set('GET /iot/device/listByGroup',config=>reply(config.params.pageNum===1?[{deviceId:7},{deviceId:8}]:[{deviceId:10}]));f.handlers.set('PUT /iot/group/updateDeviceGroups',()=>reply());const m=await f.mount('views/iot/group/device-list.vue',{group});try{const v=m.mount() as unknown as {rows:Entity[];selected:Array<string|number>;query:Entity;select(row:Entity,on:boolean):void;load():Promise<void>;save():Promise<void>};await settle();v.select({deviceId:8},true);v.select({deviceId:7},false);v.query.pageNum=2;await v.load();assert.deepEqual(new Set(v.selected.map(String)),new Set(['8','9']));await v.save();const request=f.calls.find(c=>c.method==='put');assert.equal(body(request).groupId,3);assert.deepEqual(new Set((body(request).deviceIds as unknown[]).map(String)),new Set(['8','9']));assert.ok(f.calls.filter(c=>c.url==='/iot/device/listByGroup').every(c=>c.params.userId===1));}finally{m.unmount();}});
 test('R09 产品发布取消不写入，正式发布使用原载荷和当前规范路径',async()=>{const f=fixture(),row={productId:9,status:1,deviceType:1};f.handlers.set('GET /iot/product/list',()=>reply([row]));f.handlers.set('PUT /iot/product/status',()=>reply());f.handlers.set('GET /iot/product/deviceCount/9',()=>reply(2));const m=await f.mount('views/iot/product/index.vue');try{const v=m.mount() as unknown as {publish(row:Entity,status:number):Promise<void>};await settle();f.s.confirm=async()=>false;await v.publish(row,2);assert.equal(f.calls.some(c=>c.method==='put'),false);let confirmation='';f.s.confirm=async message=>{confirmation=message;return true;};await v.publish(row,1);assert.ok(confirmation.includes('2'));assert.deepEqual(body(f.calls.find(c=>c.method==='put')),{productId:9,status:1,deviceType:1});}finally{m.unmount();}});
 test('R09 确认期间撤权不会发布产品',async()=>{const f=fixture();let approve:(value:boolean)=>void=()=>{};f.s.confirm=()=>new Promise(resolve=>{approve=resolve;});const m=await f.mount('views/iot/product/index.vue');try{const v=m.mount() as unknown as {publish(row:Entity,status:number):Promise<void>};await settle();const pending=v.publish({productId:9,deviceType:1},2);await settle();f.s.user.permissions=['iot:product:list'];await settle();approve(true);await pending;assert.equal(f.calls.some(c=>c.method==='put'),false);}finally{approve(false);m.unmount();}});
+test('R09 新建产品以未发布状态提交，和产品管理筛选值一致', async () => {
+  const f = fixture();
+  await route(f, '/fixture?productId=0');
+  f.handlers.set('POST /iot/product', () => reply({ productId: 42, status: 1 }));
+  const m = await f.mount('views/iot/product/product-edit.vue');
+  try {
+    const v = m.mount() as unknown as { form: Entity; save(): Promise<void> };
+    await settle();
+    Object.assign(v.form, { productName: '温湿度传感器', categoryId: 3 });
+    await v.save();
+    const added = f.calls.find(c => c.method === 'post' && c.url === '/iot/product');
+    assert.ok(added);
+    assert.equal(body(added).status, 1);
+    assert.equal(v.form.productId, 42);
+  } finally {
+    m.unmount();
+  }
+});
+
+test('R09 详情变更后恢复缓存产品列表，只按原筛选条件刷新一次', async () => {
+  const f = fixture();
+  await route(f, '/fixture?productId=9');
+  const row = { productId: 9, productName: '温度计', deviceType: 1, categoryId: 3, status: 2 };
+  const queries: Entity[] = [];
+  f.handlers.set('GET /iot/product/list', request => {
+    queries.push({ ...request.params });
+    return reply(request.params.status && Number(request.params.status) !== row.status ? [] : [{ ...row }]);
+  });
+  f.handlers.set('GET /iot/product/9', () => reply({ ...row }));
+  f.handlers.set('GET /iot/product/deviceCount/9', () => reply(1));
+  f.handlers.set('PUT /iot/product/status', () => { row.status = 1; return reply(); });
+  const list = await compileClient('views/iot/product/index.vue', '');
+  const editor = await compileClient('views/iot/product/product-edit.vue', '');
+  const showList = ref(true);
+  const grid = ref<{ model: AdminList }>();
+  const edit = ref<{ publish(status: number): Promise<void> }>();
+  const m = await f.mount(defineComponent({
+    setup: () => () => h(KeepAlive, null, {
+      default: () => showList.value ? h(list, { ref: grid }) : h(editor, { ref: edit }),
+    }),
+  }));
+  try {
+    m.mount();
+    await settle();
+    assert.equal(queries.length, 1);
+    const model = grid.value!.model;
+    Object.assign(model.state.query, { productName: row.productName, status: 2 });
+    await model.load();
+    assert.equal(model.state.rows.length, 1);
+    showList.value = false;
+    await settle();
+    await edit.value!.publish(1);
+    await settle();
+    assert.equal(row.status, 1);
+    assert.equal(queries.length, 2);
+    showList.value = true;
+    await settle();
+    assert.equal(queries.length, 3);
+    assert.deepEqual(queries[2], queries[1]);
+    assert.equal(model.state.rows.length, 0);
+    showList.value = false;
+    await settle();
+    showList.value = true;
+    await settle();
+    assert.equal(queries.length, 3);
+  } finally {
+    m.unmount();
+  }
+});
+
+test('R09 按产品查看关联设备，分页总数与查询结果一致并保留历史隐藏规则', async () => {
+  const f = fixture();
+  await route(f, '/fixture?productId=9');
+  let records = [controlledDevice];
+  let total = records.length;
+  f.handlers.set('GET /iot/device/shortList', () => reply(records, { total }));
+  const m = await f.mount('views/iot/device/index.vue');
+  try {
+    const { model } = m.mount() as unknown as { model: AdminList };
+    await settle();
+    assert.equal(f.calls.find(c => c.url === '/iot/device/shortList')?.params.productId, '9');
+    assert.equal(model.state.rows.length, 1);
+    assert.equal(model.state.total, 1);
+    records = [controlledDevice, { ...controlledDevice, deviceId: 118 }];
+    total = records.length;
+    await model.load();
+    assert.deepEqual(model.state.rows.map(row => row.deviceId), [7]);
+    assert.equal(model.state.total, 1);
+    records = Array.from({ length: 10 }, (_, i) => ({ ...controlledDevice, deviceId: i + 1 }));
+    total = 11;
+    await model.load();
+    assert.equal(model.state.total, 11);
+    records = [];
+    total = 0;
+    await model.load();
+    assert.equal(model.state.total, 0);
+  } finally {
+    m.unmount();
+  }
+});
+
 test('R09 已发布产品表单保持只读且不保存，异步旧详情不覆盖新产品',async()=>{const f=fixture();await route(f,'/fixture?productId=9');let finish:(value:ReturnType<typeof reply>)=>void=()=>{};f.handlers.set('GET /iot/product/9',()=>new Promise(resolve=>{finish=resolve;}));f.handlers.set('GET /iot/product/10',()=>reply({productId:10,productName:'NEW',status:2,categoryId:3,deviceType:1}));const m=await f.mount('views/iot/product/product-edit.vue');try{const v=m.mount() as unknown as {form:Entity;load():Promise<void>;save():Promise<void>};await settle();await f.router.push('/fixture?productId=10');await settle();finish(reply({productId:9,productName:'OLD',status:1}));await settle();assert.equal(v.form.productId,10);await v.save();assert.equal(f.calls.some(c=>c.method==='put'),false);}finally{finish(reply());m.unmount();}});
 test('R09 真实模板表单编辑对象参数两次不叠加前缀且保留未知元数据',async()=>{const f=fixture(),row={templateId:4,templateName:'原始对象',identifier:'objectx',datatype:'object',type:1,isChart:0,isMonitor:0,isReadonly:1,isHistory:1,isSharePerm:1,specs:JSON.stringify({type:'object',extra:'原始扩展',params:[{id:'objectx_child',name:'原始参数',datatype:{type:'integer',min:0,max:10,step:1},isReadonly:1}]})};f.handlers.set('GET /iot/template/list',()=>reply([row]));f.handlers.set('GET /iot/template/4',()=>reply(row));f.handlers.set('PUT /iot/template',()=>reply());const m=await f.mount('views/iot/template/index.vue');try{const v=m.mount() as unknown as {model:AdminList};await settle();for(let i=0;i<2;i++){await v.model.edit(row);await settle();await v.model.save();const value=JSON.parse(String(body(f.calls.filter(c=>c.method==='put').at(-1)).specs)) as Entity;assert.equal((value.params as Entity[])[0]!.id,'objectx_child');assert.equal(value.extra,'原始扩展');assert.equal(v.model.state.open,false);}}finally{m.unmount();}});
 test('R09 物模型数值、枚举、对象和数组校验保留0及原文，非法不序列化',()=>{const base={...modelDefaults('modelName'),modelName:'原始名称',identifier:'metric',isChart:0};assert.throws(()=>serializeModel({...base,datatype:'integer',specs:{min:10,max:0,step:1}},key=>key));assert.throws(()=>serializeModel({...base,datatype:'enum',specs:{enumList:[{value:'1',text:'A'},{value:'1',text:'B'}]}},key=>key));assert.throws(()=>serializeModel({...base,datatype:'object',specs:{params:[]}},key=>key));const value=serializeModel({...base,datatype:'array',specs:{arrayType:'object',arrayCount:2,params:[{id:'child',name:'原始参数',datatype:{type:'string',maxLength:12}}]}},key=>key);const parsed=JSON.parse(String(value.specs)) as Entity;assert.equal(parsed.arrayCount,2);assert.equal((parsed.params as Entity[])[0]!.id,'metric_child');assert.equal((parsed.params as Entity[])[0]!.name,'原始参数');const zero=serializeModel({...base,datatype:'integer',specs:{min:0,max:0,step:1}},key=>key);assert.equal((JSON.parse(String(zero.specs)) as Entity).max,0);});

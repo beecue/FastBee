@@ -2,9 +2,10 @@
 import { ArrowLeft, Connection, Cpu, Document, Lock } from '@element-plus/icons-vue';
 import EditorSection from '../../../components/EditorSection.vue';
 import {useEditTarget} from '../edit-target';
+import { markProductListChanged } from './list-version';
 import {ref,reactive,computed,watch,nextTick} from 'vue';import {useRoute} from 'vue-router';import {useServices} from '../../../core/services';import {useIotPage,validId,copy} from '../../../core/iot';import {createProductApi} from '../../../api/iot/product';import {createCategoryApi} from '../../../api/iot/category';import {createProtocolApi} from '../../../api/iot/protocol';import {entity,entities,text,type Entity,type Field,type Dictionary} from '../../../types/admin';import AdminFields from '../../../components/AdminFields.vue';import Things from './product-things-model.vue';import Authorize from './product-authorize.vue';import SipConfig from '../sip/sipconfig.vue';
 const s=useServices(),route=useRoute(),api=createProductApi(s.http),page=useIotPage(s,''),form=ref<Entity>({}),active=ref('basic'),options=reactive<Record<string,Entity[]>>({}),dicts=reactive<Dictionary>({});let context=0,restoringAuthorize=false;
-const defaults=()=>({productId:0,productName:'',categoryId:null,status:0,isAuthorize:0,deviceType:1,transport:'MQTT',networkMethod:1,vertificateMethod:3,mqttAccount:'',mqttPassword:'',mqttSecret:'',remark:'',imgUrl:''});
+const defaults=()=>({productId:0,productName:'',categoryId:null,status:1,isAuthorize:0,deviceType:1,transport:'MQTT',networkMethod:1,vertificateMethod:3,mqttAccount:'',mqttPassword:'',mqttSecret:'',remark:'',imgUrl:''});
 const locked=computed(()=>Number(form.value.status)===2),fields=computed<Field[]>(()=>([{key:'productName',label:'iot.field.productName',required:true},{key:'categoryId',label:'iot.field.categoryName',kind:'select',required:true},{key:'deviceType',label:'iot.field.deviceType',kind:'select',dict:'iot_device_type',valueType:'number'},{key:'transport',label:'iot.field.transport',readonly:true},{key:'protocolCode',label:'iot.field.protocolCode',kind:'select'},{key:'networkMethod',label:'iot.field.networkMethod',kind:'select',dict:'iot_network_method',valueType:'number'},{key:'remark',label:'fields.remark',kind:'textarea'},{key:'isAuthorize',label:'iot.authorize',kind:'select',valueType:'number',choices:[{value:0,label:'',labelKey:'iot.no'},{value:1,label:'',labelKey:'iot.yes'}]},{key:'vertificateMethod',label:'iot.field.vertificateMethod',kind:'select',dict:'iot_vertificate_method',valueType:'number'},...['mqttAccount','mqttPassword','mqttSecret'].map(key=>({key,label:'iot.field.'+key,kind:'password' as const,readonly:key==='mqttSecret'})),{key:'imgUrl',label:'iot.field.imgUrl',kind:'image',fileLimit:1,fileSize:1}] as Field[]).map(field=>({...field,readonly:field.readonly||locked.value||(Number(form.value.deviceType)===3&&['isAuthorize','vertificateMethod','mqttAccount','mqttPassword','mqttSecret'].includes(field.key))||(field.key==='isAuthorize'&&page.state.saving)})));
 const edit = useEditTarget(s, page, 'product', () => route.query.productId, form);
 const { ready, canSave, editing, loadError, retryable } = edit;
@@ -44,6 +45,16 @@ async function load() {
   }
 }
 
+// 在请求成功时通知列表，用户先行返回也能刷新。过期会话的回执不能影响当前列表。
+async function updateAndNotify<T>(permission: string, operation: () => Promise<T>) {
+  const epoch = s.user.epoch, userId = s.user.user?.userId;
+  const result = await operation();
+  if (epoch === s.user.epoch && userId === s.user.user?.userId && page.allowed(permission) && page.allowed('iot:product:list')) {
+    markProductListChanged(s);
+  }
+  return result;
+}
+
 async function save() {
   if (!canSave.value || page.state.saving || locked.value) return;
   const payload = copy(form.value), ticket = context;
@@ -53,7 +64,7 @@ async function save() {
   const update = editing.value;
   let response: Entity = {};
   const saved = await page.write(edit.permission.value, async () => {
-    const reply = await (update ? api.updateProduct(payload) : api.addProduct(payload));
+    const reply = await updateAndNotify(edit.permission.value, () => update ? api.updateProduct(payload) : api.addProduct(payload));
     response = entity(reply.data);
   }, false, () => ticket === context && canSave.value && !locked.value);
   if (!saved || ticket !== context) return;
@@ -71,7 +82,8 @@ async function publish(status:number) {
     if (!result || ticket !== context) return;
     message = s.t('iot.confirmUnpublish', {count:Number(result.data ?? 0)});
   }
-  if (await page.write('iot:product:add', () => api.changeProductStatus({productId:current.productId,status,deviceType:current.deviceType}),
+  if (await page.write('iot:product:add', () => updateAndNotify(permission, () =>
+    api.changeProductStatus({productId:current.productId,status,deviceType:current.deviceType})),
     message, () => ticket === context && ready.value && edit.matches(current) && page.allowed(permission))) await load();
 }
 
@@ -80,7 +92,7 @@ watch(() => [form.value, form.value.isAuthorize] as const, async ([row, value], 
   if (row !== previousRow || restoringAuthorize || previous === undefined || !ready.value || !editing.value
     || locked.value || Number(row.deviceType) === 3) return;
   const ticket = context, payload = copy(row);
-  const confirmed = await page.write('iot:product:edit', () => api.updateProduct(payload),
+  const confirmed = await page.write('iot:product:edit', () => updateAndNotify('iot:product:edit', () => api.updateProduct(payload)),
     s.t('iot.confirmAuthorization', {state:s.t(Number(value) === 1 ? 'iot.enabled' : 'iot.disabled')}),
     () => ticket === context && row === form.value && ready.value && !locked.value);
   if (!confirmed && ticket === context && row === form.value && row.isAuthorize === value) {
