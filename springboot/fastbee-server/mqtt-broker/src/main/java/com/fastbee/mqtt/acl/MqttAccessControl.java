@@ -63,7 +63,10 @@ public class MqttAccessControl {
         if (principal.getClientType() == MqttClientPrincipal.ClientType.SERVER) {
             return serverAllowed(topic, subscribe);
         }
-        if (!principal.isWeb()) return true;
+        if (principal.getClientType() == MqttClientPrincipal.ClientType.DEVICE) {
+            return deviceAllowed(principal.getClientId(), topic, subscribe);
+        }
+        if (!principal.isWeb()) return false;
         try {
             SysUser user = authService.currentWebUser(principal);
             if (user == null || topic == null) return false;
@@ -101,6 +104,21 @@ public class MqttAccessControl {
             // Malformed topics, revoked state or unavailable authorization storage must fail closed.
             return false;
         }
+    }
+
+    // 认证主体保留原始 S/E&设备编号&产品ID&用户ID，不能用缩短后的会话名判断产品归属。
+    private boolean deviceAllowed(String clientId, String topic, boolean subscribe) {
+        if (clientId == null || topic == null || topic.indexOf('\0') >= 0) return false;
+        String[] identity = clientId.split("&", -1);
+        if (identity.length != 4 || !("S".equals(identity[0]) || "E".equals(identity[0]))
+                || identity[1].isEmpty() || identity[2].isEmpty() || identity[3].isEmpty()) return false;
+        String[] parts = topic.split("/", 4);
+        if (parts.length != 4 || !parts[0].isEmpty() || parts[3].isEmpty()
+                || !identity[2].equals(parts[1]) || !identity[1].equals(parts[2])) return false;
+        // 设备可以订阅自己的子主题，通配符不得覆盖产品或设备段。
+        int scopeLength = topic.length() - parts[3].length();
+        String exact = subscribe ? topic.substring(0, scopeLength) : topic;
+        return exact.indexOf('+') < 0 && exact.indexOf('#') < 0;
     }
 
     private boolean serverAllowed(String topic, boolean subscribe) {

@@ -5,6 +5,7 @@ import com.fastbee.base.session.Session;
 import com.fastbee.base.util.AttributeUtils;
 import com.fastbee.common.core.domain.model.MqttClientPrincipal;
 import com.fastbee.common.enums.TopicType;
+import com.fastbee.common.utils.spring.SpringUtils;
 import com.fastbee.iot.model.ProductAuthenticateModel;
 import com.fastbee.iot.security.MqttDeviceAuthLimiter;
 import com.fastbee.iot.service.IDeviceService;
@@ -15,6 +16,8 @@ import com.fastbee.mqtt.auth.AuthService;
 import com.fastbee.mqtt.handler.MqttConnect;
 import com.fastbee.mqtt.handler.MqttSubscribe;
 import com.fastbee.mqtt.manager.ClientManager;
+import com.fastbee.mqtt.manager.ResponseManager;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelHandlerContext;
@@ -76,9 +79,31 @@ public class MqttAuthorizationHardeningTest {
         assertFalse(acl.canPublish(SERVER, "/41/device-a/custom/test"));
         assertFalse(acl.canPublish(SERVER, "/+/device-a/function/get"));
 
-        MqttClientPrincipal device = MqttClientPrincipal.of("device-a", MqttClientPrincipal.ClientType.DEVICE);
+        MqttClientPrincipal device = MqttClientPrincipal.of(DEVICE, MqttClientPrincipal.ClientType.DEVICE);
         assertTrue(acl.canPublish(device, "/41/device-a/property/post"));
         assertTrue(acl.canSubscribe(device, "/41/device-a/function/get"));
+    }
+
+    @Test
+    public void deviceTopicsStayWithinAuthenticatedProductAndSerial() {
+        MqttAccessControl acl = new MqttAccessControl();
+        for (String id : List.of(DEVICE, "E&device-a&41&1")) {
+            MqttClientPrincipal device = MqttClientPrincipal.of(id, MqttClientPrincipal.ClientType.DEVICE);
+            assertTrue(acl.canSubscribe(device, "/41/device-a/function/get"));
+            assertTrue(acl.canSubscribe(device, "/41/device-a/#"));
+            assertTrue(acl.canPublish(device, "/41/device-a/property/post"));
+            assertFalse(acl.canSubscribe(device, "/41/device-b/function/get"));
+            assertFalse(acl.canSubscribe(device, "/41/device-a2/function/get"));
+            assertFalse(acl.canSubscribe(device, "/42/device-a/function/get"));
+            assertFalse(acl.canSubscribe(device, "/41/+/function/get"));
+            assertFalse(acl.canSubscribe(device, "/+/device-a/status/post"));
+            assertFalse(acl.canPublish(device, "/41/device-b/property/post"));
+            assertFalse(acl.canPublish(device, "/42/device-a/property/post"));
+            assertFalse(acl.canPublish(device, "/41/device-a/#"));
+            assertFalse(acl.canPublish(device, "/41/device-a/"));
+        }
+        assertFalse(acl.canSubscribe(MqttClientPrincipal.of("S&&41&1", MqttClientPrincipal.ClientType.DEVICE),
+                "/41/device-a/function/get"));
     }
 
     @Test
@@ -99,9 +124,19 @@ public class MqttAuthorizationHardeningTest {
 
     @Test
     public void serverCannotBypassPublishingRulesWithALastWill() throws Exception {
+        assertWillDenied(SERVER, "/41/device-a/custom/test");
+    }
+
+    @Test
+    public void deviceWillMustStayWithinItsOwnTopics() throws Exception {
+        assertWillDenied(MqttClientPrincipal.of(DEVICE, MqttClientPrincipal.ClientType.DEVICE),
+                "/41/device-b/property/post");
+    }
+
+    private void assertWillDenied(MqttClientPrincipal principal, String topic) throws Exception {
         MqttConnect handler = new MqttConnect();
         AuthService auth = mock(AuthService.class);
-        when(auth.authenticate("server-regression", "server-user", "server-pass", "127.0.0.1")).thenReturn(SERVER);
+        when(auth.authenticate(principal.getClientId(), USERNAME, PASSWORD, "127.0.0.1")).thenReturn(principal);
         inject(handler, "authService", auth);
         inject(handler, "mqttAccessControl", new MqttAccessControl());
         ChannelHandlerContext context = mock(ChannelHandlerContext.class);
@@ -111,14 +146,35 @@ public class MqttAuthorizationHardeningTest {
         when(context.writeAndFlush(any())).thenReturn(mock(ChannelFuture.class));
 
         handler.handler(context, MqttMessageBuilders.connect().protocolVersion(MqttVersion.MQTT_3_1_1)
-                .clientId("server-regression").hasUser(true).username("server-user")
-                .hasPassword(true).password("server-pass").willFlag(true)
-                .willTopic("/41/device-a/custom/test").willMessage("test").build());
+                .clientId(principal.getClientId()).hasUser(true).username(USERNAME)
+                .hasPassword(true).password(PASSWORD).willFlag(true)
+                .willTopic(topic).willMessage("test").build());
         ArgumentCaptor<MqttConnAckMessage> response = ArgumentCaptor.forClass(MqttConnAckMessage.class);
         verify(context).writeAndFlush(response.capture());
         assertEquals(MqttConnectReturnCode.CONNECTION_REFUSED_NOT_AUTHORIZED,
                 response.getValue().variableHeader().connectReturnCode());
         verify(context).close();
+    }
+
+    @Test
+    public void deliveryRechecksTheCurrentDeviceEvenForAnExistingSubscription() {
+        Session session = new Session();
+        session.setPrincipal(MqttClientPrincipal.of(DEVICE, MqttClientPrincipal.ClientType.DEVICE));
+        ChannelHandlerContext context = mock(ChannelHandlerContext.class);
+        session.setHandlerContext(context);
+        EmbeddedChannel channel = new EmbeddedChannel();
+        when(context.channel()).thenReturn(channel);
+        var message = MqttMessageBuilders.publish().topicName("/41/device-b/function/get")
+                .qos(MqttQoS.AT_MOST_ONCE).payload(Unpooled.EMPTY_BUFFER).build();
+        try (var beans = mockStatic(SpringUtils.class)) {
+            beans.when(() -> SpringUtils.getBean(MqttAccessControl.class)).thenReturn(new MqttAccessControl());
+            ResponseManager.publishClients(message, session);
+            assertTrue(channel.outboundMessages().isEmpty());
+            verify(context).close();
+        } finally {
+            message.release();
+            channel.finishAndReleaseAll();
+        }
     }
 
     @Test

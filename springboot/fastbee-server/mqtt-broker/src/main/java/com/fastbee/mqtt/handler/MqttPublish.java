@@ -181,7 +181,8 @@ public class MqttPublish implements MqttHandler {
             /*0,1消息等级，直接回复*/
             case 0:
             case 1:
-                header = new MqttFixedHeader(MqttMessageType.PUBACK, false, mqttQoS, false, 0);
+                // PUBACK 的固定头保留位必须为 0，不能复制上报报文的 QoS。
+                header = new MqttFixedHeader(MqttMessageType.PUBACK, false, MqttQoS.AT_MOST_ONCE, false, 0);
                 break;
             case 2:
                 // 处理Qos2的消息确认
@@ -213,7 +214,8 @@ public class MqttPublish implements MqttHandler {
      * Qos不同消息处理
      */
     private void handleMqttQos(int packetId, MqttQoS qoS, boolean clearSession, String clientId) {
-        if (qoS == MqttQoS.AT_LEAST_ONCE || qoS == MqttQoS.EXACTLY_ONCE) {
+        // 上行 QoS 1 到 PUBACK 即完成，不再等待设备确认。
+        if (qoS == MqttQoS.EXACTLY_ONCE) {
             ClientMessage clientMessage = ClientMessage.of(clientId, qoS, null, false);
             messageStore.savePubMsg(packetId, clientMessage);
         }

@@ -9,13 +9,16 @@ import com.fastbee.iot.model.dashBoard.DashMqttMetrics;
 import com.fastbee.mqtt.acl.MqttAccessControl;
 import com.fastbee.mqtt.handler.MqttPublish;
 import com.fastbee.mqtt.manager.ClientManager;
+import com.fastbee.mqtt.manager.ResponseManager;
 import com.fastbee.mqtt.manager.RetainMsgManager;
+import com.fastbee.mqtt.service.IMessageStore;
 import com.fastbee.mqtt.service.impl.MqttMessagePublishImpl;
 import com.fastbee.mqttclient.PubMqttClient;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.handler.codec.mqtt.MqttMessageBuilders;
+import io.netty.handler.codec.mqtt.MqttPubAckMessage;
 import io.netty.handler.codec.mqtt.MqttPublishMessage;
 import io.netty.handler.codec.mqtt.MqttQoS;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
@@ -23,6 +26,7 @@ import org.eclipse.paho.client.mqttv3.MqttAsyncClient;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.lang.reflect.Field;
 import java.time.Clock;
@@ -103,6 +107,33 @@ public class R19MqttDayTest {
             attributes.when(() -> AttributeUtils.getSession(channel)).thenReturn(session);
             attributes.when(() -> AttributeUtils.getClientId(channel)).thenReturn("test");
             receiver.handler(ctx, message);
+        } finally {
+            message.release();
+        }
+    }
+
+    @Test public void qosOneAckKeepsMessageIdAndClearsReservedFlags() throws Exception {
+        Channel channel = mock(Channel.class);
+        ChannelHandlerContext ctx = mock(ChannelHandlerContext.class);
+        when(ctx.channel()).thenReturn(channel);
+        Session session = mock(Session.class);
+        when(session.getClientId()).thenReturn("test");
+        IMessageStore store = mock(IMessageStore.class);
+        set(receiver, "messageStore", store);
+        MqttPublishMessage message = MqttMessageBuilders.publish().topicName(TOPIC)
+                .qos(MqttQoS.AT_LEAST_ONCE).messageId(17).payload(Unpooled.EMPTY_BUFFER).build();
+        try (var attributes = mockStatic(AttributeUtils.class);
+             var clients = mockStatic(ClientManager.class);
+             var retain = mockStatic(RetainMsgManager.class);
+             var replies = mockStatic(ResponseManager.class)) {
+            attributes.when(() -> AttributeUtils.getSession(channel)).thenReturn(session);
+            attributes.when(() -> AttributeUtils.getClientId(channel)).thenReturn("test");
+            receiver.handler(ctx, message);
+            var ack = ArgumentCaptor.forClass(MqttPubAckMessage.class);
+            replies.verify(() -> ResponseManager.responseMessage(same(session), ack.capture(), eq(true)));
+            verifyNoInteractions(store);
+            assertEquals(17, ack.getValue().variableHeader().messageId());
+            assertEquals(MqttQoS.AT_MOST_ONCE, ack.getValue().fixedHeader().qosLevel());
         } finally {
             message.release();
         }

@@ -305,7 +305,10 @@ public class DeviceServiceImpl implements IDeviceService {
                     case PROP:
                         if (1 == dto.getIsHistory()) {
                             DeviceLog deviceLog = new DeviceLog();
-                            deviceLog.setSerialNumber(serialNumber);
+                            // 按当前设备落库，历史查询会在分页前按设备 ID 限定可见范围。
+                            deviceLog.setDeviceId(device.getDeviceId());
+                            deviceLog.setDeviceName(device.getDeviceName());
+                            deviceLog.setSerialNumber(device.getSerialNumber());
                             deviceLog.setLogType(type);
                             // 1=影子模式，2=在线模式，3=其他
                             deviceLog.setMode(isShadow ? 1 : 2);
@@ -1420,6 +1423,8 @@ public class DeviceServiceImpl implements IDeviceService {
             // redis中删除设备物模型（状态）
             String key = RedisKeyBuilder.buildTSLVCacheKey(device.getProductId(), device.getSerialNumber());
             redisCache.deleteObject(key);
+            // 规则引擎按编号缓存产品归属，删除后不能让复用编号的设备命中旧产品。
+            redisCache.deleteObject(RedisKeyBuilder.buildDeviceMsgCacheKey(device.getSerialNumber()));
             // 删除设备
             deviceMapper.deleteDeviceByDeviceIds(new Long[]{deviceId});
         }

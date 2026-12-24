@@ -132,7 +132,7 @@ public class MqttConnect implements MqttHandler {
             ResponseManager.responseMessage(session, connAckMessage, true);
             return false;
         }
-        if (principal.getClientType() == MqttClientPrincipal.ClientType.SERVER && message.variableHeader().isWillFlag()
+        if (message.variableHeader().isWillFlag() && !principal.isWeb()
                 && !mqttAccessControl.canPublish(principal, message.payload().willTopic())) {
             MqttConnAckMessage connAckMessage = MqttMessageUtils.buildConntAckMessage(MqttConnectReturnCode.CONNECTION_REFUSED_NOT_AUTHORIZED, false);
             ResponseManager.responseMessage(session, connAckMessage, true);

@@ -57,8 +57,8 @@ public class ResponseManager {
     public static void publishClients(MqttPublishMessage msg, Session session) {
         try {
             MqttClientPrincipal principal = session.getPrincipal();
-            if (principal == null || (principal.isWeb() || principal.getClientType() == MqttClientPrincipal.ClientType.SERVER)
-                    && !SpringUtils.getBean(MqttAccessControl.class).canSubscribe(principal, msg.variableHeader().topicName())) {
+            if (principal == null || !SpringUtils.getBean(MqttAccessControl.class)
+                    .canSubscribe(principal, msg.variableHeader().topicName())) {
                 session.getHandlerContext().close();
                 return;
             }
