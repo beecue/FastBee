@@ -131,13 +131,14 @@ watch([points, () => s.preferences.language], () => {
   </div>
 </template>
 <style scoped>
-.distribution { height: 100%; display: grid; grid-template-rows: auto 1fr; gap: 14px; }
+.distribution { height: 100%; display: grid; grid-template-rows: auto 1fr; gap: 10px; }
 .legend, aside div { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.legend strong { margin-right: auto; }
-.surface { position: relative; border-radius: 10px; overflow: hidden; background: #142036; }
+.legend { color: var(--muted); font-size: 15px; flex-wrap: wrap; }
+.legend strong { margin-right: auto; font-size: 16px; }
+.surface { position: relative; border-radius: 6px; overflow: hidden; background: var(--surface); }
 .map, .hint { position: absolute; inset: 0; }
 .hint { display: flex; gap: 14px; align-items: center; justify-content: center; color: var(--muted); }
-aside { position: absolute; top: 12px; right: 12px; width: 340px; border-radius: 10px; background: #101827f5; padding: 18px; font-size: 15px; max-height: calc(100% - 24px); overflow: auto; }
+aside { position: absolute; top: 12px; right: 12px; width: 340px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 28px #0005; padding: 18px; font-size: 15px; max-height: calc(100% - 24px); overflow: auto; }
 aside div { margin-bottom: 12px; color: var(--muted); overflow-wrap: anywhere; }
 b, strong { font-weight: 600; color: var(--light); }
 </style>

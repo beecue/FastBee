@@ -67,7 +67,7 @@ export const useTagsStore = defineStore('tags', {
 });
 export const defaultTheme = '#486FF2';
 const layoutDefaults = {
-  dark: false, collapsed: false, topNav: false, showTags: true, size: 'default' as 'default' | 'small' | 'large',
+  dark: false, collapsed: false, topNav: false, showTags: true, moduleTags: false, size: 'default' as 'default' | 'small' | 'large',
   sideTheme: 'auto' as 'auto' | 'theme-dark' | 'theme-light', theme: defaultTheme,
   fixedHeader: true, sidebarLogo: true, dynamicTitle: false,
 };
@@ -86,7 +86,7 @@ export const usePreferencesStore = defineStore('preferences', {
       this.language = normalizeLocale(storage.getItem('language'));
       const current = readLayout(storage, 'fastbee.preferences');
       const legacy = readLayout(storage, 'layout-setting');
-      for (const key of ['dark', 'collapsed', 'topNav', 'showTags', 'fixedHeader', 'sidebarLogo', 'dynamicTitle'] as const) {
+      for (const key of ['dark', 'collapsed', 'topNav', 'showTags', 'moduleTags', 'fixedHeader', 'sidebarLogo', 'dynamicTitle'] as const) {
         const previous = key === 'dark' || key === 'collapsed' ? undefined : legacy[key === 'showTags' ? 'tagsView' : key];
         const value = current[key];
         this[key] = typeof value === 'boolean' ? value : typeof previous === 'boolean' ? previous : layoutDefaults[key];

@@ -19,4 +19,4 @@ watch(()=>props.info.subTableName,(value,previous)=>{if(previous&&value!==previo
 function validate(info:Entity){return fields.value.filter(field=>!field.hidden?.(info)).every(field=>!field.required||text(info[field.key]).trim());}
 defineExpose({validate});
 </script>
-<template><AdminFields :model="info" :fields="fields" :options="{parentMenuId:menus}" /></template>
+<template><div class="console-editor-form"><AdminFields :model="info" :fields="fields" :options="{parentMenuId:menus}" /></div></template>

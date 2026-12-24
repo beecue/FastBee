@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { harness,info } from './harness';
 import { compileClient,mountMemory,settle,controlledGlobals,type MemoryNode } from './memory-renderer';
 import { createAdminList,treeRows } from '../src/core/admin';
+import { editorGroups } from '../src/core/editor-layout';
 import { createSystemUserApi } from '../src/api/admin/system/user';
 import { createSystemRoleApi } from '../src/api/admin/system/role';
 import { createMonitorJobApi } from '../src/api/admin/monitor/job';
@@ -156,4 +157,50 @@ test('R07-26 原图标和树节点对话框真实选择、编号类型与重复�
   const f=fixture(),selected=ref(''),open=ref(true),icon=await compileClient('views/tool/build/IconsDialog.vue'),m=mountMemory(defineComponent({setup:()=>()=>h(icon,{modelValue:open.value,'onUpdate:modelValue':(value:boolean)=>{open.value=value;},onSelect:(value:string)=>{selected.value=value;}})}),f.s);
   try{m.mount();await settle();await click(m.container,'AddLocation');assert.equal(selected.value,'AddLocation');assert.equal(open.value,false);}finally{m.unmount();}
   let result:Entity|undefined;const tree=mountMemory(await compileClient('views/tool/build/TreeNodeDialog.vue'),f.s,{modelValue:true,onConfirm:(value:Entity)=>{result=value;}});try{tree.mount();await settle();await click(tree.container,f.s.t('app.confirm'));assert.equal(result,undefined);const inputs=all(tree.container).filter(node=>typeof node.props['onUpdate:modelValue']==='function'&&[f.s.t('fields.label'),f.s.t('fields.value')].includes(String(node.props.placeholder)));assert.ok(inputs.length>=2);(inputs[0]!.props['onUpdate:modelValue'] as (value:string)=>void)('Original label');(inputs[1]!.props['onUpdate:modelValue'] as (value:string)=>void)('Original value');await settle();await click(tree.container,f.s.t('app.confirm'));assert.equal((result as Entity|undefined)?.label,'Original label');assert.equal((result as Entity|undefined)?.value,'Original value');}finally{tree.unmount();}
+});
+
+test('编辑分区保留扩展字段，并随菜单类型隐藏路由设置', () => {
+  const model = createAdminList(fixture().s, {
+    title:'admin.menu', pk:'menuId', permission:'system:menu', columns:[], filters:[],
+    list:async () => ({code:200,rows:[]}),
+    fields:[
+      {key:'extension',label:'Extension',rawLabel:true},
+      {key:'path',label:'fields.path',hidden:form=>form.menuType==='F'},
+      {key:'menuName',label:'fields.menuName'},
+      {key:'perms',label:'fields.perms'},
+    ],
+  });
+  const keys = (menuType:string) => editorGroups(model.definition,{menuType})
+    .map(group=>group.fields.map(field=>field.key));
+  assert.deepEqual(keys('C'), [['menuName','extension'],['path'],['perms']]);
+  assert.deepEqual(keys('F'), [['menuName','extension'],['perms']]);
+  assert.deepEqual(model.definition.fields?.map(f=>f.key), ['extension','path','menuName','perms']);
+});
+
+test('编辑抽屉只定位可见的无效字段，保存失败后保留原记录与表单输入', async () => {
+  let calls = 0;
+  const model = createAdminList(fixture().s, {
+    title:'admin.user', pk:'userId', permission:'system:user', columns:[], filters:[],
+    list:async () => ({code:200,rows:[]}),
+    fields:[
+      {key:'password',label:'fields.password',required:true,hidden:form=>!!form.userId},
+      {key:'nickName',label:'fields.nickName',required:true},
+    ],
+    update:async () => { calls++; throw new Error('保存失败'); },
+  });
+  await model.edit({userId:2});
+  await model.save();
+  assert.equal(model.state.invalidKey, 'nickName');
+  assert.equal(calls, 0);
+  model.state.form.nickName = '设备维护';
+  await model.save();
+  assert.equal(calls, 1);
+  assert.equal(model.state.invalidKey, '');
+  assert.equal(model.state.formError, '保存失败');
+  assert.equal(model.state.open, true);
+  assert.deepEqual(model.state.form, {userId:2,nickName:'设备维护'});
+  await model.edit();
+  assert.equal(model.state.formError, '');
+  await model.save();
+  assert.equal(model.state.invalidKey, 'password');
 });

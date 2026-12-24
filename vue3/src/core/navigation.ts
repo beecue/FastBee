@@ -1,6 +1,23 @@
 import type {RouteLocationNormalized,Router} from 'vue-router';
 import type {BackendMenu,MenuEntry} from '../types';
 import {hasAnyPermission,hasAnyRole,safeExternal,safeRedirect} from '../utils/security';
+// 物联网是导航分组，设备、系统等模块保留原有的绝对页面地址。
+export const IOT_GROUP = '/iot-platform';
+const independentGroups = new Set(['/ai', '/video', '/screen']);
+
+/** 只有独立模块授权的账号不会收到物联网目录。旧菜单树仍支持用户原有布局设置。 */
+export function usesModuleNavigation(source: BackendMenu[]) {
+  return source.some(item => item.path === IOT_GROUP)
+    || (source.length > 0 && source.every(item => independentGroups.has(item.path)));
+}
+
+export function navigationGroups(entries: MenuEntry[]) {
+  const home = entries.find(item => item.path === '/index');
+  return entries.filter(item => item.path !== '/index' && item.path !== '/user/profile')
+    .map(item => item.path === IOT_GROUP && home
+      ? { ...item, children: [home, ...(item.children ?? [])] } : item);
+}
+
 /** 每次使用当前权限与实际路由，避免菜单尚未重载时保留已撤权入口。 */
 export function allowedRoute(route:ReturnType<Router['resolve']>|RouteLocationNormalized,roles:string[],permissions:string[]){
  const allowed = (item: Pick<BackendMenu,'roles'|'permissions'>) =>

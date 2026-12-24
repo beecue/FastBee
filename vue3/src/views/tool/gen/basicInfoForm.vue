@@ -6,4 +6,4 @@ const fields:Field[]=[{key:'tableName',label:'fields.tableName',required:true,re
 function validate(info:Entity){return fields.every(field=>!field.required||String(info[field.key]??'').trim());}
 defineExpose({validate});
 </script>
-<template><AdminFields :model="info" :fields="fields" /></template>
+<template><div class="console-editor-form"><AdminFields :model="info" :fields="fields" /></div></template>

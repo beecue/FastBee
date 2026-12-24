@@ -41,8 +41,13 @@ onBeforeUnmount(stop);
 </template>
 <style scoped>
 ol { margin: 0; padding: 0; list-style: none; height: 100%; overflow-y: auto; }
-li { display: grid; grid-template-columns: 36px 1fr; align-items: center; gap: 10px; padding: 10px 6px 10px 0; border-top: 1px solid var(--line); }
-strong { text-align: center; color: var(--blue); background: #1c3053; border-radius: 8px; padding: 5px 0; }
+li { display: grid; grid-template-columns: 32px minmax(0,1fr); align-items: center; gap: 10px; padding: 10px 6px 10px 0; }
+li + li { border-top: 1px solid var(--line); }
+li:first-child { padding-top: 2px; }
+strong {
+  text-align: center; color: var(--panel-accent, var(--blue)); font-weight: 600; font-size: 15px;
+  background: var(--surface); background: color-mix(in srgb, currentColor 12%, var(--panel)); border-radius: 6px; padding: 5px 0;
+}
 li div div { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; overflow-wrap: anywhere; }
 time, span { color: var(--muted); font-size: 15px; }
 time, em { white-space: nowrap; }

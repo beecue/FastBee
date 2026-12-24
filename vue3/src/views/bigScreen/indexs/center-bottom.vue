@@ -44,15 +44,15 @@ const details = computed(() => {
   </div>
 </template>
 <style scoped>
-.server { height: 100%; display: grid; gap: 26px; grid-template-columns: 1.45fr 1fr; }
+.server { height: 100%; display: grid; gap: 26px; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); }
 dl { min-height: 0; overflow-y: auto; margin: 0; font-size: 15px; padding-right: 8px; }
 dl > div, .gauges div div { display: flex; justify-content: space-between; gap: 14px; }
 dl > div { line-height: 22px; }
 dt { color: var(--muted); flex-shrink: 0; }
 dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
-.gauges { display: grid; align-content: space-evenly; }
-span, i { display: block; height: 9px; border-radius: 5px; }
-span { margin-top: 9px; background: #26354c; }
+.gauges { display: grid; align-content: space-evenly; overflow: auto; overflow-wrap: anywhere; font-size: 16px; }
+span, i { display: block; height: 7px; border-radius: 4px; }
+span { margin-top: 9px; background: var(--track); }
 i { background: var(--blue); }
 .gauges > div:nth-child(2) i { background: var(--teal); }
 .gauges > div:nth-child(3) i { background: var(--amber); }

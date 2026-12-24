@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import { inject, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
 import { aiAccess, createAiApi, states, type Entry, type Session } from '../../../api/ai';
 import { useServices } from '../../../core/services';
+import { chatChange } from '../../../core/chat-change';
 
+const change = inject(chatChange, undefined);
 const s = useServices(), {t} = s, api = createAiApi(s.http), can = aiAccess(s);
 const title = ref(''), status = ref(''), page = ref(1), total = ref(0);
 const rows = ref<Session[]>([]), messages = ref<Entry[]>([]), selected = ref<Session>();
@@ -53,6 +55,7 @@ async function remove(row: Session) {
   try {
     await api.removeRecord(row.sessionId);
     if (v !== version) return;
+    if (change) change.value = { sessionId: row.sessionId, removed: true };
     close();
     s.ui.success(t('ai.removed'));
     await load(rows.value.length === 1 ? Math.max(1, page.value - 1) : page.value);
@@ -65,15 +68,20 @@ onDeactivated(clear);
 </script>
 
 <template>
-  <section v-if="can('chatRecord:list')" class="records">
-    <h2>{{ t('ai.history') }}</h2>
-    <form @submit.prevent="load()">
+  <div v-if="can('chatRecord:list')" class="page-grid">
+    <header class="page-heading">
+      <div><h1>{{ t('ai.history') }}</h1><p>{{ t('consoleUi.records') }}</p></div>
+    </header>
+    <section class="filter-panel">
+    <form class="filter-row" @submit.prevent="load()">
       <el-input v-model="title" clearable maxlength="100" :aria-label="t('ai.filter')" :placeholder="t('ai.filter')" />
       <el-select v-model="status" clearable :aria-label="t('ai.state')" :placeholder="t('ai.state')" @clear="status=''">
         <el-option v-for="state in states" :key="state" :value="state" :label="t('ai.status.'+state)" />
       </el-select>
-      <el-button type="primary" native-type="submit" :loading="busy">{{ t('ai.search') }}</el-button>
+      <el-button type="primary" plain native-type="submit" :loading="busy">{{ t('ai.search') }}</el-button>
     </form>
+    </section>
+    <section class="page-card table-panel records">
     <el-table :data="rows" row-key="sessionId" :empty-text="t(busy?'ai.loading':'ai.empty')">
       <el-table-column prop="title" :label="t('ai.session')" min-width="210" show-overflow-tooltip />
       <el-table-column prop="turnNo" :label="t('ai.turns')" width="80" />
@@ -104,19 +112,18 @@ onDeactivated(clear);
         </div>
       </article>
     </el-drawer>
-  </section>
+    </section>
+  </div>
   <el-result v-else icon="warning" :title="t('request.forbidden')" />
 </template>
 
 <style scoped>
-.records {padding:20px; background:var(--el-bg-color); border-radius:10px; min-width:0}
-h2 {font-size:18px; margin:0 0 18px}
-form,.info {display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:16px}
-form>* {max-width:260px}
+.info {display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:16px}
+form .el-button {margin-left:auto}
 .el-pagination {margin-top:18px; overflow:auto}
 article {border-bottom:1px solid var(--el-border-color-lighter); padding:14px 0; overflow-wrap:anywhere}
 small {margin-left:10px}
 p {white-space:pre-wrap; line-height:1.7}
 small,.info {font-size:13px; color:var(--el-text-color-secondary)}
-@media(max-width:650px){.records {padding:12px} form>* {max-width:100%}}
+
 </style>

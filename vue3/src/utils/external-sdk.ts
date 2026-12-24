@@ -14,7 +14,7 @@ export function loadScript(url: string, id: string): Promise<void> {
 export interface MapPoint { lng: number; lat: number; }
 export interface MapLabel { setStyle(style: Record<string, string>): void; }
 export interface MapMarker { setTitle(title: string): void; setLabel(label: MapLabel): void; addEventListener(event: string, handler: () => void): void; removeEventListener(event: string, handler: () => void): void; }
-export interface BaiduMap { centerAndZoom(point: MapPoint, zoom: number): void; enableScrollWheelZoom(): void; disableScrollWheelZoom(): void; addOverlay(marker: MapMarker): void; clearOverlays(): void; }
+export interface BaiduMap { checkResize?(): void; centerAndZoom(point: MapPoint, zoom: number): void; enableScrollWheelZoom(): void; disableScrollWheelZoom(): void; addOverlay(marker: MapMarker): void; clearOverlays(): void; }
 export interface BaiduNamespace { Map: new (element: HTMLElement) => BaiduMap; Point: new (lng: number, lat: number) => MapPoint; Marker: new (point: MapPoint, options?: object) => MapMarker; Label: new (text: string, options?: object) => MapLabel; }
 export interface WxOptions { id: string; appid: string; scope: string; redirect_uri: string; state: string; style: string; }
 declare global { interface Window { BMap?: BaiduNamespace; WxLogin?: new (options: WxOptions) => object; fastbeeMapReady?: () => void; } }

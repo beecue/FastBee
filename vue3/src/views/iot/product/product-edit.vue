@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ArrowLeft, Connection, Cpu, Document, Lock } from '@element-plus/icons-vue';
+import EditorSection from '../../../components/EditorSection.vue';
 import {useEditTarget} from '../edit-target';
 import {ref,reactive,computed,watch,nextTick} from 'vue';import {useRoute} from 'vue-router';import {useServices} from '../../../core/services';import {useIotPage,validId,copy} from '../../../core/iot';import {createProductApi} from '../../../api/iot/product';import {createCategoryApi} from '../../../api/iot/category';import {createProtocolApi} from '../../../api/iot/protocol';import {entity,entities,text,type Entity,type Field,type Dictionary} from '../../../types/admin';import AdminFields from '../../../components/AdminFields.vue';import Things from './product-things-model.vue';import Authorize from './product-authorize.vue';import SipConfig from '../sip/sipconfig.vue';
 const s=useServices(),route=useRoute(),api=createProductApi(s.http),page=useIotPage(s,''),form=ref<Entity>({}),active=ref('basic'),options=reactive<Record<string,Entity[]>>({}),dicts=reactive<Dictionary>({});let context=0,restoringAuthorize=false;
@@ -95,10 +97,77 @@ watch(()=>form.value.deviceType,value=>{if(!locked.value)form.value.transport=Nu
   void load();
 });
 function back(){s.router.push({path:'/iot/product',query:{pageNum:text(route.query.pageNum)}});}defineExpose({form,active,options,dicts,load,save,publish,back,locked});
-</script><template><div class="page-grid"><div class="page-heading"><h1>{{s.t('iot.title.product')}}</h1><el-button @click="back">{{s.t('iot.back')}}</el-button></div><el-alert v-if="!loadError&&page.state.error" :title="page.state.error" type="error"/>
-  <section v-if="loadError" class="page-card iot-inline">
-    <el-alert :title="loadError" type="error" :closable="false"/>
-    <el-button v-if="retryable" @click="load">{{s.t('app.retry')}}</el-button>
-  </section>
-  <section v-else-if="!ready" class="page-card" role="status" aria-busy="true">{{s.t('app.loading')}}</section>
-  <section v-else class="page-card"><el-tabs v-model="active"><el-tab-pane name="basic" :label="s.t('iot.basic')"/><el-tab-pane name="things" :disabled="!validId(form.productId)" :label="s.t('iot.thingsModel')"/><el-tab-pane v-if="Number(form.deviceType)===3" name="sipConfig" :disabled="!validId(form.productId)" :label="s.t('sipUi.config')"/><el-tab-pane v-if="Number(form.deviceType)!==3" name="productAuthorize" :disabled="!validId(form.productId)" :label="s.t('iot.authorize')"/></el-tabs><template v-if="active==='basic'"><fieldset :disabled="locked"><AdminFields :model="form" :fields="fields" :dictionaries="dicts" :options="options"/></fieldset><el-button v-if="!locked&&canSave" :loading="page.state.saving" @click="save">{{s.t('app.save')}}</el-button><el-button v-if="validId(form.productId)&&!locked&&page.allowed('iot:product:add')" @click="publish(2)">{{s.t('iot.publish')}}</el-button><el-button v-if="locked&&page.allowed('iot:product:edit')" @click="publish(1)">{{s.t('iot.unpublish')}}</el-button></template><Things v-else-if="active==='things'" :key="text(form.productId)" :product="form"/><SipConfig v-else-if="active==='sipConfig'&&Number(form.deviceType)===3&&validId(form.productId)" :key="text(form.productId)" :product="form"/><Authorize v-else-if="active==='productAuthorize'" :key="text(form.productId)" :product="form"/></section></div></template><style scoped>fieldset{padding:0;border:0;min-width:0}</style>
+
+const productSections = computed(() => {
+  const connection = ['deviceType', 'transport', 'protocolCode', 'networkMethod'];
+  const security = ['isAuthorize', 'vertificateMethod', 'mqttAccount', 'mqttPassword', 'mqttSecret'];
+  return [
+    { title: 'iotUi.productInfo', icon: Document, items: fields.value.filter(f => !connection.includes(f.key) && !security.includes(f.key)) },
+    { title: 'iotUi.connection', icon: Connection, items: fields.value.filter(f => connection.includes(f.key)) },
+    { title: 'iotUi.security', icon: Lock, items: fields.value.filter(f => security.includes(f.key)) },
+  ];
+});
+</script>
+
+<template>
+  <div class="page-grid">
+    <header class="page-heading">
+      <div>
+        <h1>{{ s.t(editing ? 'iotUi.productDetail' : 'iotUi.productCreate') }}</h1>
+        <p>{{ s.t('consoleUi.productEdit') }}</p>
+      </div>
+      <el-button plain :icon="ArrowLeft" @click="back">{{ s.t('iot.back') }}</el-button>
+    </header>
+    <el-alert v-if="!loadError && page.state.error" :title="page.state.error" type="error" />
+    <section v-if="loadError" class="page-card iot-inline">
+      <el-alert :title="loadError" type="error" :closable="false" />
+      <el-button v-if="retryable" @click="load">{{ s.t('app.retry') }}</el-button>
+    </section>
+    <section v-else-if="!ready" class="page-card" role="status" aria-busy="true">{{ s.t('app.loading') }}</section>
+    <template v-else>
+      <section v-if="editing" class="page-card editor-summary">
+        <el-icon aria-hidden="true"><Cpu /></el-icon>
+        <h2>{{ form.productName || s.t('iot.title.product') }}</h2>
+        <el-tag round :type="locked ? 'success' : 'warning'">
+          {{ s.t(locked ? 'catalogUi.published' : 'catalogUi.unpublished') }}
+        </el-tag>
+        <span>P-{{ form.productId }}</span>
+        <span v-if="form.transport">{{ form.transport }}</span>
+      </section>
+      <section class="page-card">
+        <el-tabs v-model="active">
+          <el-tab-pane name="basic" :label="s.t('iot.basic')" />
+          <el-tab-pane name="things" :disabled="!validId(form.productId)" :label="s.t('iot.thingsModel')" />
+          <el-tab-pane v-if="Number(form.deviceType)===3" name="sipConfig" :disabled="!validId(form.productId)" :label="s.t('sipUi.config')" />
+          <el-tab-pane v-if="Number(form.deviceType)!==3" name="productAuthorize" :disabled="!validId(form.productId)" :label="s.t('iot.authorize')" />
+        </el-tabs>
+        <template v-if="active==='basic'">
+          <fieldset class="console-editor-form" :disabled="locked">
+            <section v-for="group in productSections" :key="group.title" class="editor-group">
+              <EditorSection :icon="group.icon">{{ s.t(group.title) }}</EditorSection>
+              <AdminFields :model="form" :fields="group.items" :dictionaries="dicts" :options="options" />
+            </section>
+          </fieldset>
+          <footer class="editor-actions">
+            <el-button v-if="validId(form.productId) && !locked && page.allowed('iot:product:add')" type="primary" plain @click="publish(2)">
+              {{ s.t('iot.publish') }}
+            </el-button>
+            <el-button v-if="locked && page.allowed('iot:product:edit')" type="warning" plain @click="publish(1)">
+              {{ s.t('iot.unpublish') }}
+            </el-button>
+            <el-button v-if="!locked && canSave" type="primary" :loading="page.state.saving" @click="save">{{ s.t('app.save') }}</el-button>
+          </footer>
+        </template>
+        <Things v-else-if="active==='things'" :key="text(form.productId)" :product="form" />
+        <SipConfig v-else-if="active==='sipConfig' && Number(form.deviceType)===3 && validId(form.productId)"
+          :key="text(form.productId)" :product="form" />
+        <Authorize v-else-if="active==='productAuthorize'" :key="text(form.productId)" :product="form" />
+      </section>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+fieldset { padding:0; margin:0; border:0; min-width:0 }
+.editor-actions:empty { display:none }
+</style>

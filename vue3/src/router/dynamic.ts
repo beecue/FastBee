@@ -1,6 +1,7 @@
 import type { Component } from 'vue';
 import type { RouteLocationNormalized, RouteComponent, Router, RouteRecordName, RouteRecordRaw } from 'vue-router';
 import type { BackendMenu, MenuEntry } from '../types';
+import { IOT_GROUP } from '../core/navigation';
 import { hasAnyPermission, hasAnyRole, safeExternal } from '../utils/security';
 type MenuAccess = Pick<BackendMenu, 'permissions' | 'roles'>;
 export interface ViewRegistry { [key: string]: RouteComponent | (() => Promise<Component>); }
@@ -40,7 +41,9 @@ export function createDynamicRoutes(router: Router, views: ViewRegistry, layout:
         // 同路径目录共用路由记录，标题归属随实际子菜单保留。根包装不增加面包屑。
         const title = node.meta?.title ?? node.name ?? node.path;
         const titles = node.children?.length && path !== '/' ? { ...directoryTitles, [path]: title } : directoryTitles;
-        const nested = build(node.children ?? [], path, constraints, titles);
+        // 新一级目录只改变展示层级。原 /iot、/system 等地址和整条授权链都要保留。
+        const childPrefix = path === IOT_GROUP && node.component === 'Layout' ? '' : path;
+        const nested = build(node.children ?? [], childPrefix, constraints, titles);
         if (node.children?.length && !nested.routes.length && !nested.menus.length) { deferred.push(path); continue; }
         const componentName = (node.component ?? '').replace(/^\/|\.vue$/g, '');
         const component = componentName === 'Layout' ? layout : componentName === 'ParentView' ? parent : componentName === 'InnerLink' || link ? external : views[componentName];
@@ -60,7 +63,9 @@ export function createDynamicRoutes(router: Router, views: ViewRegistry, layout:
         if (!registered.has(path) && router.hasRoute(name)) { deferred.push(path); continue; }
         const props = componentName === 'ParentView' ? (route: RouteLocationNormalized) => ({ route }) : false;
         routes.push({ path, name, props, component: component ?? parent, meta, children: nested.routes, redirect: !link && node.redirect && node.redirect !== 'noRedirect' ? node.redirect : undefined } as RouteRecordRaw);
-        if (!node.hidden) menus.push({ path: query && Object.keys(query).length ? path + '?' + new URLSearchParams(query).toString() : path, title, icon: node.meta?.icon, external: componentName === 'InnerLink' ? undefined : link, children: nested.menus });
+        // 角色可能只有目录或隐藏详情的授权。保留路由，但不把空目录当成可点击页面。
+        const emptyDirectory = !link && !nested.menus.length && (componentName === 'Layout' || componentName === 'ParentView');
+        if (!node.hidden && !emptyDirectory) menus.push({ path: query && Object.keys(query).length ? path + '?' + new URLSearchParams(query).toString() : path, title, icon: node.meta?.icon, external: componentName === 'InnerLink' ? undefined : link, children: nested.menus });
       }
       return { routes, menus };
     };

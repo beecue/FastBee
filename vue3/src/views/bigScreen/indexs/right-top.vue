@@ -20,8 +20,9 @@ const peak = computed(() => Math.max(1, ...values.value.map(item => item.value ?
 <style scoped>
 dl { margin: 0; display: grid; height: 100%; }
 div { display: grid; align-items: center; grid-template-columns: 160px 1fr 110px; font-size: 16px; gap: 12px; }
-dd { text-align: right; margin: 0; font-weight: 600; }
-span, i { display: block; height: 7px; border-radius: 4px; background: #26354c; }
-i { background: #5989fa; }
+dt { color: #c6d4ed; }
+dd { text-align: right; margin: 0; font-weight: 600; overflow: auto; }
+span, i { display: block; height: 6px; border-radius: 4px; background: var(--track); }
+i { background: var(--blue); }
 div:nth-child(-n+2) i { background: var(--teal); }
 </style>

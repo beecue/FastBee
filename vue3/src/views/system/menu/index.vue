@@ -18,4 +18,18 @@ watch(()=>[model.state.open,model.state.form,model.state.form.menuType,s.user.ep
 function selectIcon(value:string){if(model.state.open&&model.state.form.menuType!=='F'&&model.permitted(model.state.editing?'edit':'add'))model.state.form.icon=value;}
 async function addChild(row:Entity){await model.edit();model.state.form.parentId=row.menuId;}
 </script>
-<template><AdminGrid :model="model" :options="options"><template #form><el-button v-if="model.state.form.menuType!=='F'" :disabled="!model.permitted(model.state.editing?'edit':'add')" @click="iconOpen=true">{{s.t('fields.icon')}}</el-button><span v-if="model.state.form.menuType!=='F'"><AppIcon :name="String(model.state.form.icon??'')"/>{{model.state.form.icon}}</span><IconsDialog v-model="iconOpen" :active-icon="String(model.state.form.icon??'')" @select="selectIcon" /></template><template #actions="{row}"><el-button v-if="model.permitted('add')" link type="primary" @click="addChild(row)">{{s.t('admin.addChild')}}</el-button></template></AdminGrid></template>
+<template>
+  <AdminGrid :model="model" :options="options">
+    <template #after-icon="{ form }">
+      <AppIcon v-if="form.icon && form.icon !== '#'" :name="String(form.icon)" />
+      <el-button class="editor-field-action" plain type="primary"
+        :disabled="!model.permitted(model.state.editing ? 'edit' : 'add')" @click="iconOpen=true">
+        {{ s.t('fields.icon') }}
+      </el-button>
+      <IconsDialog v-model="iconOpen" :active-icon="String(form.icon ?? '')" @select="selectIcon" />
+    </template>
+    <template #actions="{ row }">
+      <el-button v-if="model.permitted('add')" link type="primary" @click="addChild(row)">{{ s.t('admin.addChild') }}</el-button>
+    </template>
+  </AdminGrid>
+</template>

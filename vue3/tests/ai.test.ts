@@ -281,3 +281,101 @@ test('建流前业务拒绝使用本地化文案，不泄露原始错误或生�
     assert.equal(calls,1);
   }finally{m.unmount();}
 });
+
+test('侧栏有权恢复最近会话，追问沿用 ID，整页草稿和侧栏草稿独立，撤权后全部清空', async t => {
+  const f = fixture();
+  await route(f);
+  f.handlers.set('GET /ai/chatRecord/list', () => reply({
+    rows: [{ sessionId: threadId, title: '网关排查', lastMessageAt: new Date().toISOString(), status: 'SUCCESS' }], total: 1,
+  }));
+  f.handlers.set('GET /ai/chatRecord/' + threadId, () => reply([
+    { role: 'user', content: '设备离线', status: 'SUCCESS' },
+    { role: 'assistant', content: '检查网络。', status: 'SUCCESS' },
+  ]));
+  const asks: Ask[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const ask = JSON.parse(String(init.body)) as Ask;
+    asks.push(ask);
+    return sse(parts(ask).join(''));
+  });
+  const full = await f.mount('views/ai/chat/index.vue');
+  const panel = await f.mount('views/ai/chat/index.vue', { panel: true });
+  const page = (full.mount() as unknown as { $: { setupState: Chat } }).$.setupState;
+  const view = (panel.mount() as unknown as { $: { setupState: Chat } }).$.setupState;
+  try {
+    page.draft = '独立草稿';
+    await settle();
+    assert.equal(view.session, threadId);
+    assert.equal(view.lines.length, 2);
+    assert.equal(page.session, undefined);
+    view.draft = '继续排查';
+    await view.send();
+    assert.equal(asks[0]?.sessionId, threadId);
+    assert.equal(view.lines.at(-1)?.status, 'SUCCESS');
+    assert.equal(page.draft, '独立草稿');
+    assert.equal(page.lines.length, 0);
+    f.s.user.permissions = [];
+    await settle();
+    assert.equal(view.lines.length, 0);
+    assert.equal(view.session, undefined);
+    assert.equal(page.draft, '');
+    view.draft = '已撤权';
+    await view.send();
+    assert.equal(asks.length, 1);
+  } finally { panel.unmount(); full.unmount(); }
+});
+
+test('首次打开助手时，迟到的历史不能覆盖已输入的问题或主动新建的空会话', async () => {
+  for (const mode of ['typed', 'new']) {
+    const f = fixture(['ai:chat:add', 'ai:chatRecord:list', 'ai:chatRecord:query']);
+    await route(f);
+    let release!: () => void;
+    const delayed = new Promise<void>(resolve => { release = resolve; });
+    f.handlers.set('GET /ai/chatRecord/list', async () => {
+      await delayed;
+      return reply({ rows: [{ sessionId: threadId, title: '之前的问题', status: 'SUCCESS' }], total: 1 });
+    });
+    const panel = await f.mount('views/ai/chat/index.vue', { panel: true });
+    const view = (panel.mount() as unknown as { $: { setupState: Chat } }).$.setupState;
+    try {
+      await settle();
+      if (mode === 'typed') view.draft = '保留草稿';
+      else view.reset();
+      release();
+      await settle();
+      assert.equal(view.session, undefined);
+      assert.equal(view.draft, mode === 'typed' ? '保留草稿' : '');
+      assert.deepEqual(f.calls.map(call => call.url), ['/ai/chatRecord/list']);
+    } finally { panel.unmount(); }
+  }
+});
+
+test('默认请求省略模型，显式选模传递字符串主键且撤权后不发请求', async t => {
+  const f = fixture(['ai:chat:add', 'ai:model:list']);
+  const asks: Ask[] = [];
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const ask = JSON.parse(String(init.body)) as Ask;
+    asks.push(ask);
+    return sse(parts(ask).join(''));
+  });
+  const submit = (modelId?: string) => sendStream(f.s, { message: '测试', requestId: requestId(), modelId },
+    { start() {}, delta() {} }, new AbortController().signal);
+  await submit('9007199254740993');
+  assert.equal(asks[0]?.modelId, '9007199254740993');
+  f.s.user.permissions = ['ai:chat:add'];
+  await assert.rejects(submit('9007199254740993'));
+  await submit();
+  assert.equal(asks.length, 2);
+  assert.ok(!Object.hasOwn(asks[1]!, 'modelId'));
+});
+
+test('附件只在本机按 UTF-8 读取，发送内容保留文件名和原文，拒绝二进制、损坏和超长文本', async () => {
+  const { composeMessage, readAttachment, messageLimit } = await import('../src/views/ai/chat/attachment');
+  const sample = await readAttachment(new File(['温度,湿度\n30,67'], '设备.CSV'));
+  assert.equal(composeMessage('请分析', [sample]), '请分析\n\n--- 设备.CSV ---\n温度,湿度\n30,67');
+  assert.equal(composeMessage('普通问题', []), '普通问题');
+  await assert.rejects(readAttachment(new File(['x'], 'data.bin')), /fileType/);
+  await assert.rejects(readAttachment(new File([new Uint8Array([0xff])], 'data.log')), /fileEncoding/);
+  await assert.rejects(readAttachment(new File(['text\0'], 'data.txt')), /fileEncoding/);
+  await assert.rejects(readAttachment(new File(['a'.repeat(messageLimit + 1)], 'data.md')), /tooLong/);
+});

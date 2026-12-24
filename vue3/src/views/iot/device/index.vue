@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { Monitor, MoreFilled, Plus, View } from '@element-plus/icons-vue';
+import IotCatalog from '../IotCatalog.vue';
 import {ref,watch} from 'vue';import {useRoute} from 'vue-router';import {useServices} from '../../../core/services';import {createAdminList} from '../../../core/admin';import {useIotPage,copy} from '../../../core/iot';import {useIotMqtt} from '../../../core/iot-mqtt';import {createDeviceApi} from '../../../api/iot/device';import {createSipdeviceApi} from '../../../api/iot/sipdevice';import {createGroupApi} from '../../../api/iot/group';import {entity,entities,text,type Entity} from '../../../types/admin';import AdminGrid from '../../../components/AdminGrid.vue';import DeviceQr from '../../../components/DeviceQr.vue';
 import { deviceListVersion } from './list-version';
 
@@ -82,4 +84,42 @@ function edit(row?:Entity,activeName='basic'){if(!page.allowed(row?'iot:device:q
 async function remove(row:Entity){const current=copy(row);if(await page.write('iot:device:remove',async()=>{if(Number(current.deviceType)===3)await createSipdeviceApi(s.http).delSipDeviceBySipId(text(current.serialNumber));await api.delDevice(text(current.deviceId));},true))await model.load();}
 function showQr(row:Entity){qr.value=JSON.stringify({type:1,deviceNumber:row.serialNumber,productId:row.productId,productName:row.productName});}
 defineExpose({model,mqtt,groups,view,edit,remove,summary,qr,showQr});
-</script><template><AdminGrid :model="model" :options="groups" manual-load :defer-language-reload="!page.state.active"><template #toolbar><el-button v-if="page.allowed('iot:device:add')" type="primary" @click="edit()">{{s.t('admin.add')}}</el-button><el-button @click="view=view==='table'?'cards':'table'">{{s.t('iot.changeView')}}</el-button></template><template #actions="{row}"><el-button @click="edit(row)">{{s.t('admin.details')}}</el-button><el-button :disabled="Number(row.deviceType)===3" :title="Number(row.deviceType)===3?s.t('sipUi.playerDeferred'):undefined" @click="edit(row,Number(row.deviceType)===3?'videoLive':'runningStatus')">{{s.t('iot.running')}}</el-button><el-button @click="summary=row">{{s.t('iot.summary')}}</el-button><el-button @click="showQr(row)">{{s.t('iot.qr')}}</el-button><el-button v-if="page.allowed('iot:device:remove')" @click="remove(row)">{{s.t('admin.remove')}}</el-button></template><div v-if="view==='cards'" class="iot-cards"><article v-for="row in model.state.rows" :key="text(row.deviceId)" class="page-card"><h3>{{row.deviceName}}</h3><p>{{row.serialNumber}} · {{row.productName}}</p><p>{{s.t('iot.deviceStatus.'+row.status)}}</p><el-button @click="edit(row)">{{s.t('admin.details')}}</el-button><el-button :disabled="Number(row.deviceType)===3" :title="Number(row.deviceType)===3?s.t('sipUi.playerDeferred'):undefined" @click="edit(row,'runningStatus')">{{s.t('iot.running')}}</el-button></article></div><el-dialog :model-value="!!summary" :title="s.t('iot.summary')" @close="summary=undefined"><el-descriptions v-if="summary" :column="1"><el-descriptions-item v-for="key in ['deviceName','serialNumber','productName','firmwareVersion','networkAddress','networkIp','activeTime']" :key="key" :label="s.t('iot.field.'+key)">{{summary[key]}}</el-descriptions-item></el-descriptions></el-dialog><el-dialog :model-value="!!qr" :title="s.t('iot.qr')" @close="qr=''"><DeviceQr v-if="qr" :value="qr"/></el-dialog></AdminGrid></template>
+</script>
+
+<template>
+  <AdminGrid :model="model" :options="groups" manual-load :defer-language-reload="!page.state.active">
+    <template #catalog>
+      <IotCatalog v-model:view="view" :model="model" :groups="groups.groupId">
+        <template #toolbar>
+          <el-button v-if="page.allowed('iot:device:add')" :icon="Plus" @click="edit()">{{ s.t('admin.add') }}</el-button>
+        </template>
+        <template #actions="{ row }">
+          <el-button link type="primary" :icon="View" @click="edit(row)">{{ s.t('admin.details') }}</el-button>
+          <el-button link :icon="Monitor" :disabled="Number(row.deviceType) === 3"
+            :title="Number(row.deviceType) === 3 ? s.t('sipUi.playerDeferred') : undefined"
+            @click="edit(row, 'runningStatus')">{{ s.t('iot.running') }}</el-button>
+          <el-dropdown trigger="click" placement="bottom-end">
+            <el-button link :icon="MoreFilled" :aria-label="s.t('catalogUi.more')" />
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="summary = row">{{ s.t('iot.summary') }}</el-dropdown-item>
+                <el-dropdown-item @click="showQr(row)">{{ s.t('iot.qr') }}</el-dropdown-item>
+                <el-dropdown-item v-if="page.allowed('iot:device:remove')" divided
+                  @click="remove(row)">{{ s.t('admin.remove') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </template>
+      </IotCatalog>
+    </template>
+    <el-dialog :model-value="!!summary" :title="s.t('iot.summary')" @close="summary = undefined">
+      <el-descriptions v-if="summary" :column="1">
+        <el-descriptions-item v-for="key in ['deviceName', 'serialNumber', 'productName', 'firmwareVersion', 'networkAddress', 'networkIp', 'activeTime']"
+          :key="key" :label="s.t('iot.field.' + key)">{{ summary[key] }}</el-descriptions-item>
+      </el-descriptions>
+    </el-dialog>
+    <el-dialog :model-value="!!qr" :title="s.t('iot.qr')" @close="qr = ''">
+      <DeviceQr v-if="qr" :value="qr" />
+    </el-dialog>
+  </AdminGrid>
+</template>

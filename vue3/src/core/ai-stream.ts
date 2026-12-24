@@ -2,7 +2,7 @@ import type { Services } from './services';
 import { aiAccess, chatError, type ChatError, type ChatState } from '../api/ai';
 import { isRecord } from '../types';
 
-export type Ask = {requestId: string; sessionId?: string; message: string};
+export type Ask = {requestId: string; sessionId?: string; message: string; modelId?: string};
 export interface Observer {
   start(session: string): void;
   delta(text: string): void;
@@ -95,7 +95,10 @@ export async function consume(stream: ReadableStream<Uint8Array>, ask: Ask, obse
 
 export async function sendStream(s: Services, ask: Ask, observer: Observer, signal: AbortSignal) {
   const token = s.user.token, epoch = s.user.epoch;
-  if (!aiAccess(s)('chat:add')) throw new StreamFault('FAILED', s.t('request.forbidden'));
+  const can = aiAccess(s);
+  if (!can('chat:add') || (ask.modelId !== undefined && !can('model:list'))) {
+    throw new StreamFault('FAILED', s.t('request.forbidden'));
+  }
   signal.throwIfAborted();
   const request = new AbortController();
   const stop = () => request.abort(new StreamFault('CANCELLED'));
@@ -110,7 +113,7 @@ export async function sendStream(s: Services, ask: Ask, observer: Observer, sign
       method:'POST', signal:request.signal, cache:'no-store', redirect:'error',
       headers: {Authorization:'Bearer ' + token, language:s.preferences.language,
         'X-Fastbee-AI-Protocol':'agui-v1', 'Content-Type':'application/json', Accept:'text/event-stream, application/json'},
-      body: JSON.stringify({requestId:ask.requestId, sessionId:ask.sessionId, message:ask.message}),
+      body: JSON.stringify({requestId:ask.requestId, sessionId:ask.sessionId, message:ask.message, modelId:ask.modelId}),
     });
     const res = await Promise.race([stopped, open()]);
     request.signal.throwIfAborted();

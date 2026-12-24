@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue';
+import { Cellphone, Message, User } from '@element-plus/icons-vue';
 import { useRoute } from 'vue-router';
 import { useServices } from '../../core/services';
 import { resource, loadResource } from '../../core/resources';
@@ -203,13 +204,120 @@ onDeactivated(leavePage);
 onBeforeUnmount(leavePage);
 
 </script>
-<template><div class="page-grid"><h1>{{ t('app.profile') }}</h1><div class="profile-grid"><section class="page-card"><div class="avatar-area"><el-avatar :size="100" :src="s.avatarUrl(s.user.user?.avatar) || defaultAvatar" /><AvatarUpload @saved="load" /></div><el-descriptions :column="1" border><el-descriptions-item :label="t('auth.username')">{{ s.user.user?.userName }}</el-descriptions-item><el-descriptions-item :label="t('auth.phone')">{{ profile.data?.data?.phonenumber ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.email')">{{ profile.data?.data?.email ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.department')">{{ profile.data?.data?.dept?.deptName ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.roles')">{{ profile.data?.roleGroup ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.posts')">{{ profile.data?.postGroup ?? t('app.unknown') }}</el-descriptions-item><el-descriptions-item :label="t('profile.created')">{{ profile.data?.data?.createTime ?? t('app.unknown') }}</el-descriptions-item></el-descriptions></section>
-<section class="page-card">
-  <el-alert v-if="profileRefreshFailed" :title="t('app.error')" type="warning" :closable="false">
-    <el-button link type="primary" @click="load">{{ t('app.retry') }}</el-button>
-  </el-alert>
-  <el-alert v-if="bindingRefreshFailed" :title="t('profile.wechat')" type="warning" :closable="false">
-    {{ t('app.error') }} <el-button link type="primary" @click="refreshBinding">{{ t('app.retry') }}</el-button>
-  </el-alert>
-  <ResourceState :status="profile.status" :error="profile.error" @retry="load"><el-tabs v-model="tab"><el-tab-pane name="details" :label="t('profile.edit')"><el-alert v-if="error" :title="error" type="error" :closable="false" /><el-form label-position="top" class="dialog-form" @submit.prevent="save"><el-form-item :label="t('profile.nickname')" required><el-input v-model="form.nickName" maxlength="30" /></el-form-item><el-form-item :label="t('auth.phone')"><el-input v-model="form.phonenumber" maxlength="11" /></el-form-item><el-form-item :label="t('profile.email')"><el-input v-model="form.email" maxlength="50" /></el-form-item><el-form-item :label="t('profile.sex')"><el-radio-group v-model="form.sex"><el-radio value="0">{{ t('profile.male') }}</el-radio><el-radio value="1">{{ t('profile.female') }}</el-radio><el-radio value="2">{{ t('profile.unspecified') }}</el-radio></el-radio-group></el-form-item><el-button type="primary" native-type="submit" :loading="busy">{{ t('app.save') }}</el-button></el-form></el-tab-pane><el-tab-pane name="password" :label="t('profile.password')"><div class="dialog-form"><PasswordForm /></div></el-tab-pane><el-tab-pane name="wechat" :label="t('profile.wechat')"><WeChatBinding :linked="profile.data?.wxBind === true || profile.data?.wxBind === 'true'" @changed="load" /></el-tab-pane></el-tabs></ResourceState></section></div></div></template>
-<style scoped>.profile-grid{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);gap:12px}.avatar-area{display:flex;align-items:center;flex-direction:column;gap:16px;margin-bottom:24px}@media(max-width:992px){.profile-grid{grid-template-columns:1fr}}</style>
+<template>
+  <div class="page-grid">
+    <header class="page-heading">
+      <div>
+        <h1>{{ t('app.profile') }}</h1>
+        <p>{{ t('profileUi.summary') }}</p>
+      </div>
+    </header>
+    <div class="page-card profile-grid">
+      <section class="identity">
+        <div class="avatar-area">
+          <el-avatar :size="78" :src="s.avatarUrl(s.user.user?.avatar) || defaultAvatar" />
+          <strong>{{ profile.data?.data?.nickName || s.user.user?.nickName || s.user.user?.userName }}</strong>
+          <AvatarUpload @saved="load" />
+        </div>
+        <h2>{{ t('profile.details') }}</h2>
+        <el-descriptions :column="1">
+          <el-descriptions-item :label="t('auth.username')">{{ s.user.user?.userName }}</el-descriptions-item>
+          <el-descriptions-item :label="t('auth.phone')">{{ profile.data?.data?.phonenumber ?? t('app.unknown') }}</el-descriptions-item>
+          <el-descriptions-item :label="t('profile.email')">{{ profile.data?.data?.email ?? t('app.unknown') }}</el-descriptions-item>
+          <el-descriptions-item :label="t('profile.department')">{{ profile.data?.data?.dept?.deptName ?? t('app.unknown') }}</el-descriptions-item>
+          <el-descriptions-item :label="t('profile.roles')">{{ profile.data?.roleGroup ?? t('app.unknown') }}</el-descriptions-item>
+          <el-descriptions-item :label="t('profile.posts')">{{ profile.data?.postGroup ?? t('app.unknown') }}</el-descriptions-item>
+          <el-descriptions-item :label="t('profile.created')">{{ profile.data?.data?.createTime ?? t('app.unknown') }}</el-descriptions-item>
+        </el-descriptions>
+      </section>
+      <section class="profile-editor console-editor-form">
+        <el-alert v-if="profileRefreshFailed" :title="t('app.error')" type="warning" :closable="false">
+          <el-button link type="primary" @click="load">{{ t('app.retry') }}</el-button>
+        </el-alert>
+        <el-alert v-if="bindingRefreshFailed" :title="t('profile.wechat')" type="warning" :closable="false">
+          {{ t('app.error') }} <el-button link type="primary" @click="refreshBinding">{{ t('app.retry') }}</el-button>
+        </el-alert>
+        <ResourceState :status="profile.status" :error="profile.error" @retry="load">
+          <el-tabs v-model="tab">
+            <el-tab-pane name="details" :label="t('profile.edit')">
+              <el-alert v-if="error" :title="error" type="error" :closable="false" />
+              <el-form label-position="top" class="dialog-form" @submit.prevent="save">
+                <el-form-item :label="t('profile.nickname')" required>
+                  <el-input v-model="form.nickName" :prefix-icon="User" maxlength="30" />
+                </el-form-item>
+                <el-form-item :label="t('auth.phone')">
+                  <el-input v-model="form.phonenumber" :prefix-icon="Cellphone" maxlength="11" />
+                </el-form-item>
+                <el-form-item :label="t('profile.email')">
+                  <el-input v-model="form.email" :prefix-icon="Message" maxlength="50" />
+                </el-form-item>
+                <el-form-item :label="t('profile.sex')">
+                  <el-radio-group v-model="form.sex">
+                    <el-radio value="0">{{ t('profile.male') }}</el-radio>
+                    <el-radio value="1">{{ t('profile.female') }}</el-radio>
+                    <el-radio value="2">{{ t('profile.unspecified') }}</el-radio>
+                  </el-radio-group>
+                </el-form-item>
+                <el-button type="primary" native-type="submit" :loading="busy">{{ t('app.save') }}</el-button>
+              </el-form>
+            </el-tab-pane>
+            <el-tab-pane name="password" :label="t('profile.password')">
+              <div class="dialog-form"><PasswordForm /></div>
+            </el-tab-pane>
+            <el-tab-pane name="wechat" :label="t('profile.wechat')">
+              <WeChatBinding :linked="profile.data?.wxBind === true || profile.data?.wxBind === 'true'" @changed="load" />
+            </el-tab-pane>
+          </el-tabs>
+        </ResourceState>
+      </section>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.page-grid .page-card.profile-grid {
+  display:grid;
+  grid-template-columns:clamp(296px,28%,360px) minmax(0,1fr);
+  overflow:hidden;
+  padding:0;
+}
+.identity {
+  min-width:0;
+  background:var(--fb-panel);
+  border-right:1px solid var(--fb-border);
+  padding:20px;
+}
+.avatar-area { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px 20px; justify-items:start; padding:8px 4px 22px }
+.avatar-area .el-avatar { grid-row:span 2; box-shadow:0 0 0 4px var(--fb-surface),0 0 0 5px var(--fb-border); margin-bottom:6px }
+.avatar-area strong { font-size:17px; color:var(--fb-text); text-align:left }
+.avatar-area :deep(> .el-button) { color:var(--fb-accent); border-radius:16px; padding:6px 16px }
+.identity h2 { margin:0 0 8px; padding-top:16px; border-top:1px solid var(--fb-border); font-size:14px }
+.identity :deep(.el-descriptions__body) { background:transparent }
+.identity :deep(.el-descriptions__table) { table-layout:fixed }
+.identity :deep(.el-descriptions__cell) {
+  display:flex;
+  justify-content:flex-start;
+  align-items:baseline;
+  padding:6px 0;
+  font-size:13px;
+  line-height:20px;
+}
+.identity :deep(.el-descriptions__label) { flex:0 0 32%; color:var(--fb-muted); margin-right:12px }
+.identity :deep(.el-descriptions__content) { color:var(--fb-text); text-align:left; overflow-wrap:anywhere }
+.profile-editor { padding:16px clamp(18px,2vw,32px) 28px; min-width:0 }
+.profile-editor :deep(.el-tabs__header) { margin-bottom:22px }
+.profile-editor :deep(.el-alert) { margin-bottom:12px }
+.profile-editor .dialog-form { max-width:500px }
+.profile-editor :deep(.el-radio) { margin-right:18px }
+.profile-editor :deep(.el-button[type=submit]) { min-width:88px }
+@media (max-width:800px) {
+  .page-grid .page-card.profile-grid { grid-template-columns:minmax(0,1fr) }
+  .identity { border-right:0; border-bottom:1px solid var(--fb-border); padding:16px }
+  .avatar-area { display:grid; grid-template-columns:auto minmax(0,1fr); gap:6px 18px; justify-items:start; padding:0 4px 14px }
+  .avatar-area .el-avatar { grid-row:span 2; margin-bottom:0 }
+  .avatar-area strong { text-align:left }
+  .identity :deep(.el-descriptions__cell) { padding:3px 0 }
+  .profile-editor { padding:8px 16px 20px }
+  .profile-editor .dialog-form { max-width:none }
+}
+</style>

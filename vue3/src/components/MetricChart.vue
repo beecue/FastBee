@@ -15,5 +15,9 @@ function start() { if (!element.value) return; draw(); observer?.disconnect(); o
 onMounted(start); onActivated(start); onDeactivated(dispose); onBeforeUnmount(dispose);
 watch(() => [props.used,props.free,s.preferences.language,s.preferences.dark], draw);
 </script>
-<template><section><h3>{{ title }}</h3><div v-if="valid" ref="element" class="metric-chart" role="img" :aria-label="title + ': ' + s.t('home.used') + ' ' + used + ', ' + s.t('home.free') + ' ' + free" /><el-empty v-else :description="s.t('app.empty')" /></section></template>
-<style scoped>.metric-chart{height:220px;min-width:0}h3{text-align:center}</style>
+<template><section><h3>{{ title }}</h3><div v-if="valid" ref="element" class="metric-chart" role="img" :aria-label="title + ': ' + s.t('home.used') + ' ' + used + ', ' + s.t('home.free') + ' ' + free" /><el-empty v-else class="chart-empty" :description="s.t('app.empty')" /></section></template>
+<style scoped>
+.metric-chart,.chart-empty { height:var(--chart-height,220px); min-width:0 }
+.chart-empty { padding:4px 0; --el-empty-image-width:88px }
+h3 { text-align:left; margin:0; line-height:22px }
+</style>

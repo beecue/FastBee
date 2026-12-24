@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, type Component } from 'vue';
 import { useServices } from '../../../core/services';
 import type { Reading } from '../screen';
 import Reacquire from './reacquire.vue';
-const props = withDefaults(defineProps<{ title?: string; note?: string; reading?: Reading; paused?: boolean }>(), { title: '' });
+const props = withDefaults(defineProps<{ title?: string; icon?: Component; note?: string; reading?: Reading; paused?: boolean }>(), { title: '' });
 const { t } = useServices();
 const status = computed(() => props.reading?.status);
 const retained = computed(() => status.value === 'loading' && props.reading?.data !== undefined);
@@ -11,7 +11,7 @@ const retained = computed(() => status.value === 'loading' && props.reading?.dat
 <template>
   <section :aria-label="title" :aria-busy="status === 'loading'">
     <header v-if="title">
-      <h2>{{ title }}</h2>
+      <h2><component :is="icon" v-if="icon" aria-hidden="true" />{{ title }}</h2>
       <span v-if="reading?.updated">{{ t('screen.updated') }} {{ reading.updated }}</span>
       <small v-if="note">{{ note }}</small>
       <span v-if="paused" class="paused">{{ t('screen.paused') }}</span>
@@ -30,10 +30,12 @@ const retained = computed(() => status.value === 'loading' && props.reading?.dat
   </section>
 </template>
 <style scoped>
-section { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); padding: 16px 20px; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; }
-header { display: grid; grid-template-columns: 1fr auto; align-items: center; color: var(--muted); font-size: 14px; row-gap: 3px; }
-h2 { font-size: 21px; font-weight: 600; margin: 0; color: var(--light); }
-small { grid-column: 1; font-size: 15px; }
+section { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); padding: 0 16px 14px; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; }
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px;
+  margin-inline: -16px; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+h2 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 600; margin: 0; color: var(--light); }
+h2 svg { width: 21px; height: 21px; color: var(--panel-accent, var(--blue)); }
+small { grid-column: 1; font-size: 14px; }
 header span { text-align: right; }
 .paused { color: var(--amber); }
 .error { color: var(--red); }

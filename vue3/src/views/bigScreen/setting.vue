@@ -18,11 +18,11 @@ const choices = ['isScale', 'ssyjSwiper', 'sbtxSwiper'] as const;
 </template>
 
 <style scoped>
-aside { position: absolute; right: 24px; top: 80px; padding: 20px; border-radius: 12px; background: var(--panel); width: 414px; border: 1px solid var(--line); box-shadow: 0 12px 36px #0008; }
+aside { position: absolute; right: 0; top: calc(100% + 8px); padding: 16px; border-radius: 8px; background: var(--panel); width: 414px; border: 1px solid var(--line); box-shadow: 0 12px 36px #0008; }
 div, aside > button { display: flex; justify-content: space-between; align-items: center; width: 100%; }
-aside > button { margin-top: 12px; }
+aside > button { margin-top: 10px; }
 span { background: #50607a; width: 42px; border-radius: 14px; padding: 3px; }
 span::before { content: ''; display: block; background: white; width: 16px; height: 16px; border-radius: 50%; }
-[aria-checked=true] span { background: #3869df; }
+[aria-checked=true] span { background: var(--accent); }
 [aria-checked=true] span::before { margin-left: auto; }
 </style>

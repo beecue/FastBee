@@ -26,10 +26,10 @@ const options = computed(() => ({
 </template>
 <style scoped>
 /* 切换语言时标题可能换行。图表随剩余高度调整，避免画布反过来撑高网格。 */
-.summary { display: grid; grid-template-columns: 48% 1fr; grid-template-rows: minmax(0, 1fr); gap: 24px; height: 100%; align-items: center; }
-dl { margin: 0; display: grid; gap: 16px; }
+.summary { display: grid; grid-template-columns: 48% minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 24px; height: 100%; align-items: center; }
+dl { margin: 0; display: grid; gap: 16px; max-height: 100%; overflow: auto; }
 dt, span { color: var(--muted); }
 dt::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 10px; background: var(--blue); border-radius: 50%; }
 div + div dt::before { background: var(--teal); }
-dd { font-size: 28px; font-weight: 600; margin: 0; }
+dd { font-size: 28px; font-weight: 600; margin: 0; overflow-wrap: anywhere; }
 </style>

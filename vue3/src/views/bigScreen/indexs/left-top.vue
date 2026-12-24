@@ -20,10 +20,11 @@ const offline = computed(() => total.value !== null && online.value !== null && 
 </template>
 <style scoped>
 dl { margin: 0; display: grid; height: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
-div { display: grid; align-content: center; padding: 0 16px; background: #152237; border-radius: 10px; }
-dt { color: var(--muted); }
-dd { margin: 0; font-size: 31px; font-weight: 650; color: var(--blue); overflow: auto; }
-div:nth-child(2) dd { color: var(--teal); }
-div:nth-child(3) dd { color: var(--amber); }
-div:nth-child(4) dd { color: var(--red); }
+div { display: grid; align-content: center; padding: 0 16px; background: var(--surface); border-radius: 6px; min-height: 0;
+  color: var(--blue); background: color-mix(in srgb, currentColor 9%, var(--panel)); }
+dt { color: #c6d4ed; font-size: 16px; }
+dd { margin: 0; font-size: 30px; font-weight: 650; overflow: auto; }
+div:nth-child(2) { color: var(--teal); }
+div:nth-child(3) { color: var(--amber); }
+div:nth-child(4) { color: var(--red); }
 </style>

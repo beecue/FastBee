@@ -4,7 +4,7 @@ import {defineComponent,h,ref} from 'vue';
 import {RouterView} from 'vue-router';
 import {harness,info,type Reply} from './harness';
 import {fixture,route,body} from './r09-fixture';
-import {mountMemory,controlledGlobals,type MemoryNode} from './memory-renderer';
+import {mountMemory,controlledGlobals,textOf,type MemoryNode} from './memory-renderer';
 import {component,all,click,press,update,settle,frameNodes,visible,deferred} from './r13-fixture';
 import type {BackendMenu} from '../src/types';
 const Root=defineComponent({setup:()=>()=>h(RouterView)});
@@ -34,7 +34,7 @@ test('R13导航：顶部设置真实控件持久化且移动端保留完整侧�
 });
 test('R13导航：动态父分组切换、隐藏项和撤权过滤来自真实菜单树',async()=>{
  const c=await shell({menus:menuSource,permissions:['work:list'],path:'/group-a/work',topNav:true});
- try{assert.equal(selectedMenu(c.m.container).props['default-active'],'/group-a');assert.ok(JSON.stringify(sidebar(c.m.container),(key,value)=>key==='parent'?undefined:value).includes('Original work'));assert.equal(JSON.stringify(sidebar(c.m.container),(key,value)=>key==='parent'?undefined:value).includes('Original other'),false);assert.equal(c.m.text().includes('Hidden detail'),false);assert.equal(c.m.text().includes('Denied item'),false);await selectGroup(c.m.container,'/group-b');assert.equal(c.f.router.currentRoute.value.path,'/group-a/work');assert.ok(JSON.stringify(sidebar(c.m.container),(key,value)=>key==='parent'?undefined:value).includes('Original other'));assert.equal(selectedMenu(c.m.container).props['default-active'],'/group-b');c.f.s.user.permissions=[];await settle();assert.equal(JSON.stringify(sidebar(c.m.container),(key,value)=>key==='parent'?undefined:value).includes('Original work'),false);}finally{c.dispose();}
+ try{assert.equal(selectedMenu(c.m.container).props['default-active'],'/group-a');assert.ok(textOf(sidebar(c.m.container)).includes('Original work'));assert.equal(textOf(sidebar(c.m.container)).includes('Original other'),false);assert.equal(c.m.text().includes('Hidden detail'),false);assert.equal(c.m.text().includes('Denied item'),false);await selectGroup(c.m.container,'/group-b');assert.equal(c.f.router.currentRoute.value.path,'/group-a/work');assert.ok(textOf(sidebar(c.m.container)).includes('Original other'));assert.equal(selectedMenu(c.m.container).props['default-active'],'/group-b');c.f.s.user.permissions=[];await settle();assert.equal(textOf(sidebar(c.m.container)).includes('Original work'),false);}finally{c.dispose();}
 });
 test('R13导航：隐藏详情沿activeMenu选择父菜单且原query不被改写',async()=>{
  const c=await shell({menus:menuSource,permissions:['work:list'],path:'/group-a/detail?original=one#section',topNav:true});
@@ -123,7 +123,7 @@ test('R13缓存：业务页与iframe切换保留实际组件，刷新后redirect
 });
 
 test('R13导航：移动端顶部模式仍显示完整父子导航供侧栏选择',async()=>{
- const c=await shell({menus:menuSource,permissions:['work:list'],path:'/group-a/work',topNav:true,mobile:true});try{const text=JSON.stringify(sidebar(c.m.container),(key,value)=>key==='parent'?undefined:value);assert.ok(text.includes('Original work'));assert.ok(text.includes('Original other'));assert.ok(text.includes('Original B'));assert.equal(all(c.m.container).some(n=>String(n.props.class).includes('top-leaf')),false);}finally{c.dispose();}
+ const c=await shell({menus:menuSource,permissions:['work:list'],path:'/group-a/work',topNav:true,mobile:true});try{const text=textOf(sidebar(c.m.container));assert.ok(text.includes('Original work'));assert.ok(text.includes('Original other'));assert.ok(text.includes('Original B'));assert.equal(all(c.m.container).some(n=>String(n.props.class).includes('top-leaf')),false);}finally{c.dispose();}
 });
 test('R13导航：侧栏选中含原query的菜单索引且分组不修改源树',async()=>{
  const c=await shell({menus:menuSource,permissions:['work:list'],path:'/group-a/detail',topNav:true});try{const before=JSON.stringify(c.f.s.menus.source),menu=all(sidebar(c.m.container)).find(n=>n.props['default-active']);assert.ok(menu);assert.ok(String(menu.props['default-active']).startsWith('/group-a/work?'));await selectGroup(c.m.container,'/group-b');await selectGroup(c.m.container,'/group-a');assert.equal(JSON.stringify(c.f.s.menus.source),before);}finally{c.dispose();}

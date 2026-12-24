@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
+import { Lock, Search, Warning } from '@element-plus/icons-vue';
 import { useRoute } from 'vue-router';
 import { useServices } from '../core/services';
 import { errorText } from '../types';
@@ -42,8 +43,15 @@ async function retry(cancel = false) {
 </script>
 <template>
   <main class="error-page">
-    <el-result :icon="props.kind === 'denied' ? 'warning' : 'error'" :title="s.t('error.' + props.kind)"
-               :sub-title="props.kind === 'denied' ? '' : callback ? s.t('auth.resumeCallback') : s.t('error.' + props.kind + 'Help')">
+    <el-result :class="props.kind" :title="s.t('error.' + props.kind)"
+               :sub-title="props.kind === 'denied' ? s.t('profileUi.deniedHelp') : callback ? s.t('auth.resumeCallback') : s.t('error.' + props.kind + 'Help')">
+      <template #icon>
+        <span class="error-icon" aria-hidden="true">
+          <Lock v-if="props.kind === 'denied'" />
+          <Search v-else-if="props.kind === 'notFound'" />
+          <Warning v-else />
+        </span>
+      </template>
       <template #extra>
         <template v-if="props.kind === 'session'">
           <el-button type="primary" :loading="busy" @click="retry()">{{ s.t('app.retry') }}</el-button>
@@ -56,6 +64,27 @@ async function retry(cancel = false) {
   </main>
 </template>
 <style scoped>
+.error-page { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.error-page .error-icon {
+  display:grid;
+  place-items:center;
+  width:64px;
+  height:64px;
+  color:var(--fb-accent);
+  background:var(--el-color-primary-light-9);
+  border-radius:18px;
+}
+.error-page .denied .error-icon { color:var(--el-color-warning); background:var(--el-color-warning-light-9) }
+.error-page .session .error-icon { color:var(--el-color-danger); background:var(--el-color-danger-light-9) }
+.error-page .error-icon svg { width:32px; height:32px }
+.error-page :deep(.el-result__title p) { font-weight:600; color:var(--fb-text); line-height:1.45 }
+.error-page :deep(.el-result__subtitle p) { color:var(--fb-muted); line-height:1.65 }
 .error-page :deep(.el-result__extra) { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
 .error-page :deep(.el-button + .el-button) { margin-left: 0; }
+@media(max-width:560px) {
+  .error-page { padding:14px }
+  .error-page :deep(.el-result) { padding:30px 18px }
+  .error-page :deep(.el-result__extra) { gap:8px }
+  .error-page :deep(.el-button) { min-height:38px; max-width:100%; white-space:normal }
+}
 </style>

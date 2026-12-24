@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ArrowLeft, Connection, Document, Location, Monitor as MonitorIcon } from '@element-plus/icons-vue';
+import EditorSection from '../../../components/EditorSection.vue';
 import { resolveDeviceAccess } from '../../../core/device-access';
 import {useEditTarget} from '../edit-target';
 import {ref,reactive,computed,provide,watch} from 'vue';import {useRoute} from 'vue-router';import type {DeviceSummary} from '../../../types';import {useServices} from '../../../core/services';import {useIotPage,validId,copy,quietHttp} from '../../../core/iot';import {useIotMqtt,DEVICE_CONTEXT,sharedPermission,type DeviceContext} from '../../../core/iot-mqtt';import {createDeviceApi} from '../../../api/iot/device';import {createModelApi} from '../../../api/iot/model';import {createDeviceuserApi} from '../../../api/iot/deviceuser';import {entity,entities,text,type Entity,type Field,type Dictionary} from '../../../types/admin';import AdminFields from '../../../components/AdminFields.vue';import DeviceMap from '../../../components/DeviceMap.vue';import CodeEditor from '../../../components/CodeEditor.vue';import {copyBrowserText} from '../../../core/iot-sdk';import DeviceQr from '../../../components/DeviceQr.vue';import Products from './product-list.vue';import Running from './running-status.vue';import Monitor from './device-monitor.vue';import Timer from './device-timer.vue';import Logs from './device-log.vue';import Functions from './device-functionlog.vue';import Users from './device-user.vue';import SipIdGen from '../sip/sipidGen.vue';import {createSipConfigApi} from '../../../api/iot/sipConfig';
@@ -200,12 +202,96 @@ watch(() => s.user.user?.userId, userId => {
   if (page.state.active && viewer.value !== userId) void load();
 });
 watch(()=>[route.query.deviceId,route.query.t],()=>void load());watch(()=>route.query.activeName,selectTab);watch(()=>page.allowed('iot:video:query'),allowed=>{if(!allowed&&isSip.value)closeConnection();});page.onStart(()=>{delete dicts.iot_location_way;void load();});defineExpose({form,active,context,mqtt,load,save,chooseProduct,generate,sync,showConnection,connection,showQr,qr,showSummary,summaryOpen,summaryText,summaryQr,copyInfo,back,picking,sipIdGen,genSipID,getSipIDData,closeConnection});
-</script><template><div class="page-grid"><div class="page-heading"><h1>{{form.deviceName||s.t('iot.title.device')}}</h1><el-button @click="back">{{s.t('iot.back')}}</el-button></div><el-alert v-if="!loadError&&(page.state.error||mqtt.state.error)" :title="page.state.error||mqtt.state.error" type="error"/><el-alert v-if="Number(form.deviceType)===3&&route.query.activeName==='videoLive'" :title="s.t('sipUi.playerDeferred')" type="info"/>
-  <section class="page-card">
-    <el-tabs :model-value="active" @update:model-value="selectTab"><el-tab-pane name="basic" :label="s.t('iot.basic')"/><el-tab-pane v-if="canTab('runningStatus')" name="runningStatus" :label="s.t('iot.running')"/><el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name" :label="s.t(tab.label)"/></el-tabs>
-    <div v-if="loadError" class="iot-inline">
-      <el-alert :title="loadError" type="error" :closable="false"/>
-      <el-button v-if="retryable" @click="load">{{s.t('app.retry')}}</el-button>
-    </div>
-    <p v-else-if="!ready" role="status" aria-busy="true">{{s.t('app.loading')}}</p>
-    <template v-else-if="active==='basic'"><AdminFields :model="form" :fields="fields" :dictionaries="dicts"/><div class="iot-inline"><el-button :disabled="Number(form.status)!==1" @click="picking=true">{{s.t('iot.selectProduct')}}</el-button><el-button v-if="page.allowed('iot:device:add')" :disabled="Number(form.status)!==1" @click="generate">{{s.t('iot.generateSerial')}}</el-button><el-switch v-if="Number(form.status)!==1" :model-value="Number(form.status)===2" @change="form.status=$event?2:4" :active-text="s.t('home.disabled')"/><el-button v-if="canSave" :loading="page.state.saving" @click="save">{{s.t('app.save')}}</el-button><template v-if="validId(form.deviceId)"><el-button @click="showSummary">{{s.t('iot.summary')}}</el-button><el-button @click="sync">{{s.t('iot.sync')}}</el-button><el-button v-if="page.allowed(isSip?'iot:video:query':'iot:device:query')" @click="showConnection">{{s.t('iot.connection')}}</el-button><el-button @click="showQr">{{s.t('iot.qr')}}</el-button></template></div><DeviceMap v-if="validId(form.deviceId)" :devices="[form as DeviceSummary]"/></template><Running v-else-if="active==='runningStatus'&&canTab('runningStatus')"/><Monitor v-else-if="active==='deviceMonitor'&&canTab('deviceMonitor')"/><Timer v-else-if="active==='deviceTimer'&&canTab('deviceTimer')"/><Logs v-else-if="active==='deviceLog'&&canTab('deviceLog')"/><Functions v-else-if="active==='deviceFunction'&&canTab('deviceFunction')"/><Users v-else-if="active==='deviceUser'&&canTab('deviceUser')"/></section><SipIdGen ref="sipIdGen" :product="form" @add-gen-event="getSipIDData"/><Products v-if="picking" @select="chooseProduct" @cancel="picking=false"/><el-dialog v-model="summaryOpen" :title="s.t('iot.summary')"><CodeEditor v-if="summaryOpen" :model-value="summaryText" json readonly/><el-button @click="copyInfo('summary')">{{s.t('admin.copy')}}</el-button><DeviceQr v-if="summaryOpen" :value="summaryQr"/></el-dialog><el-dialog :model-value="!!qr" :title="s.t('iot.qr')" @close="qr=''"><DeviceQr v-if="qr" :value="qr"/></el-dialog><el-dialog :model-value="!!connection" :title="s.t('iot.connection')" @close="closeConnection"><AdminFields v-if="connection" :model="connection" :fields="(isSip?['domain','serverSipid','password','port']:Object.keys(connection)).map(key=>({key,label:isSip?'sipUi.'+key:key,rawLabel:!isSip,kind:/password|passwd|secret/i.test(key)?'password':'text',readonly:true}))"/><template #footer><el-button @click="copyInfo('connection')">{{s.t('admin.copy')}}</el-button><el-button @click="closeConnection">{{s.t('app.cancel')}}</el-button></template></el-dialog></div></template>
+
+const deviceSections = computed(() => {
+  const location = ['locationWay', 'longitude', 'latitude', 'networkAddress'];
+  const network = ['networkIp', 'activeTime', 'rssi'];
+  return [
+    { title: 'iotUi.deviceInfo', icon: Document, items: fields.value.filter(f => !location.includes(f.key) && !network.includes(f.key)) },
+    { title: 'iotUi.location', icon: Location, items: fields.value.filter(f => location.includes(f.key)) },
+    { title: 'iotUi.network', icon: Connection, items: fields.value.filter(f => network.includes(f.key)) },
+  ];
+});
+</script>
+
+<template>
+  <div class="page-grid">
+    <header class="page-heading">
+      <div>
+        <h1>{{ s.t(editing ? 'home.deviceDetails' : 'iotUi.deviceCreate') }}</h1>
+        <p>{{ s.t('consoleUi.deviceEdit') }}</p>
+      </div>
+      <el-button plain :icon="ArrowLeft" @click="back">{{ s.t('iot.back') }}</el-button>
+    </header>
+    <el-alert v-if="!loadError && (page.state.error || mqtt.state.error)" :title="page.state.error || mqtt.state.error" type="error" />
+    <el-alert v-if="Number(form.deviceType)===3 && route.query.activeName==='videoLive'" :title="s.t('sipUi.playerDeferred')" type="info" />
+    <section v-if="ready && editing" class="page-card editor-summary">
+      <el-icon aria-hidden="true"><MonitorIcon /></el-icon>
+      <h2>{{ form.deviceName || s.t('iot.title.device') }}</h2>
+      <el-tag v-if="[1,2,3,4].includes(Number(form.status))" round
+        :type="Number(form.status)===3 ? 'success' : Number(form.status)===2 ? 'danger' : Number(form.status)===1 ? 'warning' : 'info'">
+        {{ s.t('iot.deviceStatus.' + Number(form.status)) }}
+      </el-tag>
+      <span v-if="form.serialNumber">{{ s.t('iot.field.serialNumber') }} · {{ form.serialNumber }}</span>
+      <span v-if="form.productName">{{ s.t('iot.field.productName') }} · {{ form.productName }}</span>
+    </section>
+    <section class="page-card">
+      <el-tabs :model-value="active" @update:model-value="selectTab">
+        <el-tab-pane name="basic" :label="s.t('iot.basic')" />
+        <el-tab-pane v-if="canTab('runningStatus')" name="runningStatus" :label="s.t('iot.running')" />
+        <el-tab-pane v-for="tab in tabs" :key="tab.name" :name="tab.name" :label="s.t(tab.label)" />
+      </el-tabs>
+      <div v-if="loadError" class="iot-inline">
+        <el-alert :title="loadError" type="error" :closable="false" />
+        <el-button v-if="retryable" @click="load">{{ s.t('app.retry') }}</el-button>
+      </div>
+      <p v-else-if="!ready" role="status" aria-busy="true">{{ s.t('app.loading') }}</p>
+      <template v-else-if="active==='basic'">
+        <div class="console-editor-form">
+          <section v-for="group in deviceSections" :key="group.title" class="editor-group">
+            <div v-if="group.title==='iotUi.deviceInfo'" class="device-heading">
+              <EditorSection :icon="group.icon">{{ s.t(group.title) }}</EditorSection>
+              <div class="toolbar">
+                <el-button type="primary" plain :disabled="Number(form.status)!==1" @click="picking=true">
+                  {{ s.t('iot.selectProduct') }}
+                </el-button>
+                <el-button v-if="page.allowed('iot:device:add')" :disabled="Number(form.status)!==1" @click="generate">
+                  {{ s.t('iot.generateSerial') }}
+                </el-button>
+                <el-switch v-if="Number(form.status)!==1" :model-value="Number(form.status)===2"
+                  @change="form.status=$event?2:4" :active-text="s.t('home.disabled')" />
+              </div>
+            </div>
+            <EditorSection v-else :icon="group.icon">{{ s.t(group.title) }}</EditorSection>
+            <AdminFields :model="form" :fields="group.items" :dictionaries="dicts" />
+          </section>
+        </div>
+        <footer v-if="canSave || validId(form.deviceId)" class="editor-actions">
+          <template v-if="validId(form.deviceId)">
+            <el-button @click="showSummary">{{ s.t('iot.summary') }}</el-button>
+            <el-button @click="sync">{{ s.t('iot.sync') }}</el-button>
+            <el-button v-if="page.allowed(isSip?'iot:video:query':'iot:device:query')" @click="showConnection">
+              {{ s.t('iot.connection') }}
+            </el-button>
+            <el-button @click="showQr">{{ s.t('iot.qr') }}</el-button>
+          </template>
+          <el-button v-if="canSave" type="primary" :loading="page.state.saving" @click="save">{{ s.t('app.save') }}</el-button>
+        </footer>
+        <DeviceMap v-if="validId(form.deviceId)" :devices="[form as DeviceSummary]" />
+      </template>
+      <Running v-else-if="active==='runningStatus' && canTab('runningStatus')" />
+      <Monitor v-else-if="active==='deviceMonitor' && canTab('deviceMonitor')" />
+      <Timer v-else-if="active==='deviceTimer' && canTab('deviceTimer')" />
+      <Logs v-else-if="active==='deviceLog' && canTab('deviceLog')" />
+      <Functions v-else-if="active==='deviceFunction' && canTab('deviceFunction')" />
+      <Users v-else-if="active==='deviceUser' && canTab('deviceUser')" />
+    </section>
+    <SipIdGen ref="sipIdGen" :product="form" @add-gen-event="getSipIDData"/><Products v-if="picking" @select="chooseProduct" @cancel="picking=false"/><el-dialog v-model="summaryOpen" :title="s.t('iot.summary')"><CodeEditor v-if="summaryOpen" :model-value="summaryText" json readonly/><el-button @click="copyInfo('summary')">{{s.t('admin.copy')}}</el-button><DeviceQr v-if="summaryOpen" :value="summaryQr"/></el-dialog><el-dialog :model-value="!!qr" :title="s.t('iot.qr')" @close="qr=''"><DeviceQr v-if="qr" :value="qr"/></el-dialog><el-dialog :model-value="!!connection" :title="s.t('iot.connection')" @close="closeConnection"><AdminFields v-if="connection" :model="connection" :fields="(isSip?['domain','serverSipid','password','port']:Object.keys(connection)).map(key=>({key,label:isSip?'sipUi.'+key:key,rawLabel:!isSip,kind:/password|passwd|secret/i.test(key)?'password':'text',readonly:true}))"/><template #footer><el-button @click="copyInfo('connection')">{{s.t('admin.copy')}}</el-button><el-button @click="closeConnection">{{s.t('app.cancel')}}</el-button></template></el-dialog></div></template>
+
+<style scoped>
+.device-heading {
+  display:flex; align-items:center; justify-content:space-between;
+  gap:8px; margin-bottom:10px; flex-wrap:wrap;
+}
+.device-heading h3,.device-heading .toolbar { margin:0 }
+</style>

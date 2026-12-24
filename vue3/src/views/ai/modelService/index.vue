@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
-import { Plus, Refresh } from '@element-plus/icons-vue';
+import { Connection, Cpu, OfficeBuilding, Operation, Plus, Refresh } from '@element-plus/icons-vue';
+import EditorDrawer from '../../../components/EditorDrawer.vue';
+import EditorSection from '../../../components/EditorSection.vue';
 import { useServices } from '../../../core/services';
 import { aiAccess, createAiApi, type Model, type Provider } from '../../../api/ai';
 
@@ -125,16 +127,17 @@ onDeactivated(clear);
 </script>
 
 <template>
-  <section v-if="can('model:list')" class="catalog">
-    <header>
-      <h2>{{ t('ai.models') }}</h2>
+  <div v-if="can('model:list')" class="page-grid">
+    <header class="page-heading">
+      <div><h1>{{ t('ai.models') }}</h1><p>{{ t('consoleUi.models') }}</p></div>
       <div>
-        <el-button :icon="Refresh" :loading="busy" :aria-label="t('ai.search')" @click="load" />
+        <el-button :icon="Refresh" :loading="busy" :aria-label="t('app.refresh')" @click="load" />
         <el-button v-if="action('add')" type="primary" :icon="Plus" :disabled="!writable" @click="open()">
           {{ t('ai.create') }} {{ t(editingProvider?'ai.provider':'ai.model') }}
         </el-button>
       </div>
     </header>
+    <section class="page-card catalog">
     <el-tabs v-model="tab">
       <el-tab-pane :label="t('ai.model')" name="model" />
       <el-tab-pane v-if="can('provider:list')" :label="t('ai.providers')" name="provider" />
@@ -173,58 +176,81 @@ onDeactivated(clear);
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialog" width="min(570px,94vw)" destroy-on-close @close="cancel"
+    <EditorDrawer v-model="dialog" :size="640" :busy="saving" @close="cancel"
       :title="t(editing?'ai.edit':'ai.create')+' '+t(editingProvider?'ai.provider':'ai.model')">
-      <el-form label-position="top" :disabled="saving" @submit.prevent="save">
+      <el-form label-position="top" class="model-editor" :disabled="saving" @submit.prevent="save">
         <template v-if="editingProvider">
-          <el-form-item :label="t('ai.name')" required><el-input v-model.trim="provider.name" maxlength="100" /></el-form-item>
-          <el-form-item :label="t('ai.code')" required><el-input v-model.trim="provider.code" maxlength="64" /></el-form-item>
-          <el-form-item :label="t('ai.adapter')" required>
-            <el-radio-group v-model="provider.adapter" @change="adapterChanged">
-              <el-radio-button value="OPENAI">OpenAI</el-radio-button>
-              <el-radio-button value="DASHSCOPE">DashScope</el-radio-button>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item :label="t('ai.endpoint')" required><el-input v-model.trim="provider.endpoint" placeholder="https://api.openai.com/v1" maxlength="512" /></el-form-item>
-          <el-form-item :label="t('ai.key')" :required="needsKey">
-            <el-input v-model="key" type="password" autocomplete="new-password" maxlength="1024" :placeholder="t(needsKey?'ai.keyRequired':'ai.keyHint')" />
-          </el-form-item>
-          <el-form-item :label="t('ai.enabled')"><el-switch v-model="provider.enabled" /></el-form-item>
+          <section>
+            <EditorSection :icon="OfficeBuilding">{{ t('modelUi.provider') }}</EditorSection>
+            <div class="editor-grid">
+              <el-form-item :label="t('ai.code')" required><el-input v-model.trim="provider.code" :placeholder="t('editorUi.input', { field: t('ai.code') })" maxlength="64" /></el-form-item>
+              <el-form-item :label="t('ai.name')" required><el-input v-model.trim="provider.name" :placeholder="t('editorUi.input', { field: t('ai.name') })" maxlength="100" /></el-form-item>
+              <el-form-item :label="t('ai.adapter')" required>
+                <el-radio-group v-model="provider.adapter" @change="adapterChanged">
+                  <el-radio-button value="OPENAI">OpenAI</el-radio-button>
+                  <el-radio-button value="DASHSCOPE">DashScope</el-radio-button>
+                </el-radio-group>
+              </el-form-item>
+              <el-form-item :label="t('ai.enabled')"><el-switch v-model="provider.enabled" /></el-form-item>
+            </div>
+          </section>
+          <section>
+            <EditorSection :icon="Connection">{{ t('modelUi.connection') }}</EditorSection>
+            <div class="editor-grid">
+              <el-form-item class="editor-wide" :label="t('ai.endpoint')" required>
+                <el-input v-model.trim="provider.endpoint" placeholder="https://api.openai.com/v1" maxlength="512" />
+              </el-form-item>
+              <el-form-item class="editor-wide" :label="t('ai.key')" :required="needsKey">
+                <el-input v-model="key" type="password" autocomplete="new-password" maxlength="1024"
+                  :placeholder="needsKey ? t('ai.keyRequired') : t('modelUi.keepKey')" />
+                <small v-if="editing && provider.configured">{{ t('ai.keyHint') }}</small>
+              </el-form-item>
+            </div>
+          </section>
         </template>
         <template v-else>
-          <el-form-item :label="t('ai.provider')" required>
-            <el-select v-model="model.providerId" filterable>
-              <el-option v-for="p in providers" :key="p.providerId" :label="p.name" :value="String(p.providerId)" />
-            </el-select>
-          </el-form-item>
-          <el-form-item :label="t('ai.name')" required><el-input v-model.trim="model.name" maxlength="100" /></el-form-item>
-          <el-form-item :label="t('ai.modelCode')" required><el-input v-model.trim="model.code" maxlength="128" /></el-form-item>
-          <div class="parameters">
-            <el-form-item :label="t('ai.length')"><el-input-number v-model="model.contextLength" :min="1024" :max="1048576" :precision="0" /></el-form-item>
-            <el-form-item :label="t('ai.tokens')"><el-input-number v-model="model.maxTokens" :min="1" :max="32768" :precision="0" /></el-form-item>
-            <el-form-item :label="t('ai.temperature')"><el-input-number v-model="model.temperature" :min="0" :max="2" :step="0.1" :precision="3" /></el-form-item>
-            <el-form-item :label="t('ai.topP')"><el-input-number v-model="model.topP" :min="0.001" :max="1" :step="0.1" :precision="3" /></el-form-item>
-            <el-form-item :label="t('ai.enabled')"><el-switch v-model="model.enabled" @change="(value: boolean | string | number)=>{if(!value) model.defaultModel=false}" /></el-form-item>
-            <el-form-item :label="t('ai.default')"><el-switch v-model="model.defaultModel" :disabled="!model.enabled" /></el-form-item>
-          </div>
-          <small>{{ t('ai.defaultHint') }}</small>
+          <section>
+            <EditorSection :icon="Cpu">{{ t('modelUi.model') }}</EditorSection>
+            <div class="editor-grid">
+              <el-form-item class="editor-wide" :label="t('ai.provider')" required>
+                <el-select v-model="model.providerId" filterable>
+                  <el-option v-for="p in providers" :key="p.providerId" :label="p.name" :value="String(p.providerId)" />
+                </el-select>
+              </el-form-item>
+              <el-form-item :label="t('ai.modelCode')" required><el-input v-model.trim="model.code" :placeholder="t('editorUi.input', { field: t('ai.modelCode') })" maxlength="128" /></el-form-item>
+              <el-form-item :label="t('ai.name')" required><el-input v-model.trim="model.name" :placeholder="t('editorUi.input', { field: t('ai.name') })" maxlength="100" /></el-form-item>
+              <el-form-item :label="t('ai.enabled')">
+                <el-switch v-model="model.enabled" @change="(value: boolean | string | number)=>{if(!value) model.defaultModel=false}" />
+              </el-form-item>
+              <el-form-item :label="t('ai.default')"><el-switch v-model="model.defaultModel" :disabled="!model.enabled" /></el-form-item>
+            </div>
+            <small>{{ t('ai.defaultHint') }}</small>
+          </section>
+          <section>
+            <EditorSection :icon="Operation">{{ t('modelUi.parameters') }}</EditorSection>
+            <div class="editor-grid">
+              <el-form-item :label="t('ai.length')"><el-input-number v-model="model.contextLength" :min="1024" :max="1048576" :precision="0" /></el-form-item>
+              <el-form-item :label="t('ai.tokens')"><el-input-number v-model="model.maxTokens" :min="1" :max="32768" :precision="0" /></el-form-item>
+              <el-form-item :label="t('ai.temperature')"><el-input-number v-model="model.temperature" :min="0" :max="2" :step="0.1" :precision="3" /></el-form-item>
+              <el-form-item :label="t('ai.topP')"><el-input-number v-model="model.topP" :min="0.001" :max="1" :step="0.1" :precision="3" /></el-form-item>
+            </div>
+            <small>{{ t('modelUi.limit') }}</small>
+          </section>
         </template>
       </el-form>
       <template #footer>
-        <el-button @click="cancel">{{ t('ai.cancel') }}</el-button>
+        <el-button :disabled="saving" @click="cancel">{{ t('ai.cancel') }}</el-button>
         <el-button type="primary" :loading="saving" @click="save">{{ t('ai.save') }}</el-button>
       </template>
-    </el-dialog>
-  </section>
+    </EditorDrawer>
+    </section>
+  </div>
   <el-result v-else icon="warning" :title="t('request.forbidden')" />
 </template>
 
 <style scoped>
-.catalog {padding:20px; background:var(--el-bg-color); border-radius:10px; min-width:0}
-header {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px}
-h2 {font-size:18px; margin:0}
 .el-alert {margin-bottom:16px}
-.parameters {display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:0 18px}
+.model-editor > section + section { margin-top:20px }
 .el-input-number {width:100%}
-small {color:var(--el-text-color-secondary)}
+small { display:block; width:100%; margin-top:6px; color:var(--fb-muted); line-height:1.55; font-size:12px }
 </style>

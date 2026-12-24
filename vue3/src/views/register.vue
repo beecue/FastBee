@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
+import { Cellphone, Key, Lock, User } from '@element-plus/icons-vue';
 import AuthFrame from '../components/AuthFrame.vue';
 import { useServices } from '../core/services';
 import { useAuthCallback } from '../core/auth-callback';
@@ -44,16 +45,18 @@ async function submit() {
   <AuthFrame registration :title="binding ? t('auth.linkRegister') : t('auth.register')"
              :waiting="waiting" :session-changed="superseded" :problem="problem" :retryable="retryable" @retry="retry">
     <el-alert v-if="error" :title="error" type="error" :closable="false" role="alert" />
-    <el-form label-position="top" @submit.prevent="submit">
+    <el-form class="auth-compact" label-position="top" @submit.prevent="submit">
       <el-form-item v-for="item in (['username','phonenumber','password','confirmPassword'] as const)" :key="item"
                     :label="item === 'phonenumber' ? t('auth.phone') : t('auth.' + item)" required>
         <el-input v-model="form[item]" :type="item.toLowerCase().includes('password') ? 'password' : 'text'"
+                  :placeholder="item === 'phonenumber' ? t('auth.phone') : t('auth.' + item)"
+                  :prefix-icon="item === 'username' ? User : item === 'phonenumber' ? Cellphone : Lock"
                   :show-password="item.toLowerCase().includes('password')"
                   :autocomplete="item === 'username' ? 'username' : item === 'phonenumber' ? 'tel' : 'new-password'" />
       </el-form-item>
       <el-form-item v-if="enabled" :label="t('auth.captcha')" required>
         <div class="captcha-row">
-          <el-input v-model="code" autocomplete="off" />
+          <el-input v-model="code" :prefix-icon="Key" :placeholder="t('auth.captcha')" autocomplete="off" />
           <button class="captcha-button" type="button" :disabled="busy || refreshing" :aria-label="t('auth.refreshCaptcha')" @click="loadCaptcha">
             <img v-if="captcha" :src="captcha" :alt="t('auth.captcha')" /><span v-else>{{ t('app.retry') }}</span>
           </button>
