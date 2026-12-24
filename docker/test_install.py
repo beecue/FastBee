@@ -137,7 +137,44 @@ class InstallationTest(unittest.TestCase):
         self.assertEqual(*fragments)
         # Docker 升级器按最后一列判断演练结果。
         self.assertTrue("'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;\nEND$$" in self.up)
-        self.assertNotRegex(self.up, r"(?im)^\s*(?:INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO) \x60?sys_(?:user_role|role_menu|user_post)\b")
+        self.assertNotRegex(self.up, r"(?im)^\s*(?:INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO) \x60?sys_(?:user_role|user_post)\b")
+
+    def test_top_level_directories(self):
+        blocks = []
+        for sql in (self.sql, self.up):
+            self.assertIn("'人工智能', 'Artificial Intelligence', 'chat'", sql)
+            block = sql.split("    -- 顶栏按一级目录分组", 1)[1]
+            block = block.split("    COMMIT;", 1)[0].split("    IF (SELECT COUNT(*) FROM ", 1)[0]
+            blocks.append(block.rstrip())
+            self.assertIn("IF v_iot = 0 THEN", block)
+            self.assertIn("VALUES ('物联网', 0, 0, 'iot-platform', NULL, 'M', '', 'iot')", block)
+            self.assertIn("FROM sys_role_menu WHERE menu_id = v_iot", block)
+            self.assertIn("SELECT v_iot, '物联网', 'Internet of Things'", block)
+            self.assertEqual(["INSERT INTO"] * (2 if sql == self.sql else 1), re.findall(
+                r"(?im)^\s*(INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO) \x60?sys_role_menu\b", sql))
+            # 演算实际角色补父及移动语句。只授予空权限目录，不恢复空缺角色，不扩大子树。
+            statements = block[block.index("INSERT INTO sys_role_menu"):block.index("SET v_catalog_changed")]
+            with sqlite3.connect(":memory:") as db:
+                db.executescript("""
+                    CREATE TABLE sys_role(role_id INT PRIMARY KEY);
+                    CREATE TABLE sys_role_menu(role_id INT, menu_id INT, PRIMARY KEY(role_id,menu_id));
+                    CREATE TABLE sys_menu(menu_id INT PRIMARY KEY, parent_id INT, menu_type TEXT, path TEXT);
+                    INSERT INTO sys_role VALUES (1),(2),(3),(4);
+                    INSERT INTO sys_menu VALUES (1,0,'M','iot'), (2,0,'M','system'), (3,1,'C','device'),
+                        (4,0,'M','video'), (5,0,'M','ai'), (6,0,'M','screen'), (7,0,'C','custom'),
+                        (8,0,'F','#'), (9,0,'M','iot-platform');
+                    INSERT INTO sys_role_menu VALUES (1,1),(1,2),(2,4),(2,5),(2,6),(3,7),(4,8),(5,1);
+                """)
+                db.executescript(statements.replace("v_iot", "9"))
+                self.assertEqual([(1,), (3,)], db.execute(
+                    "SELECT role_id FROM sys_role_menu WHERE menu_id=9 ORDER BY role_id").fetchall())
+                self.assertEqual([(1,), (2,), (7,)], db.execute(
+                    "SELECT menu_id FROM sys_menu WHERE parent_id=9 ORDER BY menu_id").fetchall())
+                self.assertEqual(1, db.execute("SELECT parent_id FROM sys_menu WHERE menu_id=3").fetchone()[0])
+        self.assertEqual(*blocks)
+        self.assertIn("CALL fb300_ai('legacy')", self.up)
+        self.assertIn("AND BINARY t.zh_cn = '智能助手' AND BINARY t.en_us = 'AI'", self.up)
+        self.assertIn("UPDATE fb_ref_3 SET parent_id = v_iot", self.up)
 
     def test_upgrade_routing(self):
         entry = self.up.split("CREATE PROCEDURE fb300_upgrade()", 1)[1]

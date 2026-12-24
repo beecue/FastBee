@@ -465,7 +465,7 @@ ai: BEGIN
     DECLARE v_id BIGINT;
     DECLARE v_matches INT;
     IF NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID()) OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
-       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify') THEN
+       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify','legacy') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: invalid AI migration session';
     END IF;
     IF p_mode = 'create' THEN
@@ -548,7 +548,7 @@ ai: BEGIN
         actual_id BIGINT NULL UNIQUE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     INSERT INTO fb_ai_menu (seq, parent_seq, kind, route_path, component, perm, zh, en, icon) VALUES
-    (1, 0, 'M', 'ai', NULL, '', '智能助手', 'AI', 'chat'),
+    (1, 0, 'M', 'ai', NULL, '', '人工智能', 'Artificial Intelligence', 'chat'),
     (2, 1, 'C', 'chat', 'ai/chat/index', 'ai:chat:add', '物联网助手', 'IoT assistant', 'message'),
     (3, 1, 'C', 'chatRecord', 'ai/chatRecord/index', 'ai:chatRecord:list', '运行记录', 'Run history', 'list'),
     (4, 1, 'C', 'modelService', 'ai/modelService/index', 'ai:model:list', '模型管理', 'Model management', 'system'),
@@ -563,6 +563,11 @@ ai: BEGIN
     (13, 4, 'F', '#', '', 'ai:model:add', '新增模型', 'Add model', '#'),
     (14, 4, 'F', '#', '', 'ai:model:edit', '编辑模型', 'Edit model', '#'),
     (15, 4, 'F', '#', '', 'ai:model:remove', '删除模型', 'Delete model', '#');
+
+    -- 旧 3.0.0 只能按变更前的整套菜单和译文通过校验，随后在目录事务中更名。
+    IF p_mode = 'legacy' THEN
+        UPDATE fb_ai_menu SET zh = '智能助手', en = 'AI' WHERE seq = 1;
+    END IF;
 
     -- 用户和角色权限均按逗号拆分。逐项检查保留的 ai: 前缀，避免旧角色因新增接口意外获权。
     -- 2.1 存在指向历史空缺 ID 的角色关联。保留原记录，仅拦截可能被自增分配的 ID。
@@ -629,12 +634,16 @@ BEGIN
     DECLARE v_tag BOOLEAN;
     DECLARE v_done BOOLEAN;
     DECLARE v_has_ai BOOLEAN;
+    DECLARE v_legacy_ai BOOLEAN;
+    DECLARE v_seq INT DEFAULT 1;
+    DECLARE v_parent BIGINT;
     DECLARE v_fresh BOOLEAN;
     DECLARE v_protection_columns INT;
     DECLARE v_delta BIGINT;
     DECLARE v_sample_devices BOOLEAN;
     DECLARE v_sample_channels BOOLEAN;
     DECLARE v_tag_samples BOOLEAN;
+    DECLARE v_iot BIGINT DEFAULT 0;
     DECLARE v_center BIGINT;
     DECLARE v_item BIGINT;
     DECLARE v_catalog_changed BOOLEAN DEFAULT FALSE;
@@ -704,7 +713,26 @@ BEGIN
     -- 只有完整旧库允许执行补齐。四表、列、索引、菜单和译文必须共同成立。
     SET v_has_ai = EXISTS (SELECT 1 FROM information_schema.tables
                            WHERE table_schema = DATABASE() AND table_name = 'ai_chat_session');
-    CALL fb300_ai(IF(v_has_ai, 'verify', 'preflight'));
+    SET v_legacy_ai = v_has_ai AND EXISTS (
+        SELECT 1 FROM sys_menu WHERE parent_id = 0 AND BINARY path = 'ai' AND BINARY menu_name = '智能助手'
+    );
+    IF v_legacy_ai THEN
+        CALL fb300_ai('legacy');
+    ELSE
+        CALL fb300_ai(IF(v_has_ai, 'verify', 'preflight'));
+    END IF;
+
+    -- 物联网使用新目录，原 iot 路由继续指向设备管理。冲突时须在持久业务 DDL 前停下。
+    SELECT COUNT(*), COALESCE(MIN(menu_id), 0) INTO v_delta, v_iot FROM sys_menu
+     WHERE parent_id = 0 AND (path = 'iot-platform' OR menu_name = '物联网');
+    IF v_delta > 1 OR (v_delta = 1 AND NOT EXISTS (
+        SELECT 1 FROM sys_menu WHERE menu_id = v_iot AND v_iot > 0 AND BINARY path = 'iot-platform'
+           AND BINARY menu_name = '物联网' AND menu_type = 'M' AND component IS NULL
+           AND is_frame = 1 AND COALESCE(perms, '') = '' AND COALESCE(`query`, '') = ''
+    )) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: ambiguous IoT directory';
+    END IF;
+
     -- 旧新装只含两个内置开关。再按业务键和实际父链验证全套 23 类、83 值、18 菜单和译文。
     SET v_fresh = v_done AND NOT v_tag
         AND EXISTS (SELECT 1 FROM sys_config WHERE BINARY config_key = 'sys.account.captchaEnabled'
@@ -1516,6 +1544,11 @@ BEGIN
     ('3060', '0', 3058, 'C', 'mediaServer', 'iot/sip/mediaServer', NULL, NULL, '视频配置', '0', 'Video settings'),
     ('3061', '0', 3050, 'C', 'alert', 'iot/alert/index', 'iot:alert:list', NULL, '告警配置', '0', 'Alert settings');
 
+    -- 重跑时按实际目录定位 2.1 根节点，其他菜单仍按原父链核对。
+    IF v_iot <> 0 THEN
+        UPDATE fb_ref_3 SET parent_id = v_iot WHERE parent_id = 0 AND path NOT IN ('video', 'screen');
+    END IF;
+
     -- 新装菜单的主键由本库产生，先解析参考父节点，再核实每个子节点的实际父链。
     IF v_fresh THEN
         CREATE TEMPORARY TABLE fb_fresh_menu (ref_id BIGINT PRIMARY KEY, actual_id BIGINT NOT NULL UNIQUE);
@@ -2021,10 +2054,10 @@ CREATE TABLE `iot_sip_online_outbox` (
 
     -- 3.0 数据中心按路由与权限补齐，不占用旧菜单主键，不向角色分配新权限。
     SELECT COUNT(*), MIN(menu_id) INTO v_delta, v_item FROM sys_menu
-     WHERE (parent_id = 0 AND path = 'dataCenter') OR (parent_id = 0 AND menu_name = '数据中心');
+     WHERE parent_id = v_iot AND (path = 'dataCenter' OR menu_name = '数据中心');
     IF v_delta = 0 THEN
         INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
-        VALUES ('数据中心', 0, 5, 'dataCenter', NULL, 'M', '', 'bar_chart');
+        VALUES ('数据中心', v_iot, 5, 'dataCenter', NULL, 'M', '', 'bar_chart');
         SET v_item = LAST_INSERT_ID();
         IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
            OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
@@ -2032,7 +2065,7 @@ CREATE TABLE `iot_sip_online_outbox` (
         END IF;
         SET v_catalog_changed = TRUE;
     ELSEIF v_delta <> 1 OR NOT EXISTS (
-        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = 0
+        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = v_iot
           AND BINARY path = 'dataCenter' AND menu_type = 'M'
           AND BINARY component <=> NULL AND BINARY perms <=> ''
     ) THEN
@@ -2092,6 +2125,97 @@ CREATE TABLE `iot_sip_online_outbox` (
 
     IF NOT v_has_ai THEN
         CALL fb300_ai('seed');
+    ELSEIF v_legacy_ai THEN
+        UPDATE sys_menu m JOIN sys_menu_translate t ON t.id = m.menu_id
+           SET m.menu_name = '人工智能', t.zh_cn = '人工智能', t.en_us = 'Artificial Intelligence'
+         WHERE m.parent_id = 0 AND BINARY m.path = 'ai' AND BINARY m.menu_name = '智能助手'
+           AND BINARY t.zh_cn = '智能助手' AND BINARY t.en_us = 'AI';
+        CALL fb300_ai('verify');
+        SET v_catalog_changed = TRUE;
+    END IF;
+
+    -- 早期精简安装可能缺少视频和大屏。只按父链与路径补缺，不复用旧主键或推断角色授权。
+    IF NOT v_tag THEN
+        CREATE TEMPORARY TABLE fb_nav_seed (
+            seq INT PRIMARY KEY, parent_seq INT, kind CHAR(1), route_path VARCHAR(200), component VARCHAR(255),
+            perm VARCHAR(100), zh VARCHAR(50), en VARCHAR(100), icon VARCHAR(64), sort_no INT, frame INT,
+            actual_id BIGINT NULL UNIQUE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        INSERT INTO fb_nav_seed (seq, parent_seq, kind, route_path, component, perm, zh, en, icon, sort_no, frame) VALUES
+        (1, 0, 'M', 'video', NULL, NULL, '视频中心', 'Video center', 'live', 2, 1),
+        (2, 0, 'M', 'screen', NULL, '', '数据可视化', 'Data visualization', 'monitor-a', 7, 1),
+        (3, 1, 'C', 'sip', 'iot/sip/index', 'iot:video:list', '通道管理', 'Channels', 'swagger', 1, 1),
+        (4, 1, 'C', 'mediaServer', 'iot/sip/mediaServer', NULL, '视频配置', 'Video settings', 'edit', 2, 1),
+        (5, 2, 'M', 'https://iot.fastbee.cn/bigScreen', NULL, '', '大屏展示', 'Dashboard', 'monitor-a', 5, 0);
+        WHILE v_seq <= 5 DO
+            SELECT parent_seq INTO v_parent FROM fb_nav_seed WHERE seq = v_seq;
+            IF v_parent > 0 THEN
+                SELECT actual_id INTO v_parent FROM fb_nav_seed WHERE seq = v_parent;
+            END IF;
+            SELECT COUNT(*), MIN(m.menu_id) INTO v_delta, v_item
+              FROM fb_nav_seed s JOIN sys_menu m ON m.parent_id = v_parent
+               AND (m.path = s.route_path OR m.menu_name = s.zh)
+             WHERE s.seq = v_seq;
+            IF v_delta = 0 THEN
+                INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon, is_frame)
+                SELECT zh, v_parent, sort_no, route_path, component, kind, perm, icon, frame FROM fb_nav_seed WHERE seq = v_seq;
+                SET v_item = LAST_INSERT_ID();
+                IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
+                   OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: video or screen id collides with an old grant or translation';
+                END IF;
+                SET v_catalog_changed = TRUE;
+            ELSEIF v_delta <> 1 OR NOT EXISTS (
+                SELECT 1 FROM fb_nav_seed s JOIN sys_menu m ON m.menu_id = v_item WHERE s.seq = v_seq
+                   AND BINARY m.path = BINARY s.route_path AND BINARY m.menu_name = BINARY s.zh
+                   AND m.menu_type = s.kind AND m.is_frame = s.frame AND (BINARY m.component <=> BINARY s.component)
+                   AND BINARY COALESCE(m.perms, '') = BINARY COALESCE(s.perm, '')
+            ) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: ambiguous video or screen menu';
+            END IF;
+            INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+            SELECT v_item, zh, en FROM fb_nav_seed WHERE seq = v_seq
+               AND NOT EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item);
+            IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+            UPDATE fb_nav_seed SET actual_id = v_item WHERE seq = v_seq;
+            SET v_seq = v_seq + 1;
+        END WHILE;
+        DROP TEMPORARY TABLE fb_nav_seed;
+    END IF;
+
+    -- 顶栏按一级目录分组。保留各业务路由、外链、菜单主键和已有角色关系。
+    -- iot 已由设备管理使用，独立目录仅负责导航，不配置业务权限。
+    IF v_iot = 0 THEN
+        INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
+        VALUES ('物联网', 0, 0, 'iot-platform', NULL, 'M', '', 'iot');
+        SET v_iot = LAST_INSERT_ID();
+        IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_iot)
+           OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: IoT directory id collides with an old grant or translation';
+        END IF;
+
+        -- 先限定原一级菜单，再仅为拥有这些菜单的角色补上无权限的父目录。
+        -- 只在创建目录时执行，避免复跑恢复人工撤销的授权或移动后加的自定义目录。
+        INSERT INTO sys_role_menu (role_id, menu_id)
+        SELECT DISTINCT rm.role_id, v_iot
+          FROM sys_role_menu rm JOIN sys_role r ON r.role_id = rm.role_id
+          JOIN sys_menu m ON m.menu_id = rm.menu_id
+         WHERE m.parent_id = 0 AND m.menu_type IN ('M', 'C') AND m.menu_id <> v_iot
+           AND COALESCE(m.path, '') NOT IN ('ai', 'video', 'screen');
+        UPDATE sys_menu SET parent_id = v_iot
+         WHERE parent_id = 0 AND menu_type IN ('M', 'C') AND menu_id <> v_iot
+           AND COALESCE(path, '') NOT IN ('ai', 'video', 'screen');
+        SET v_catalog_changed = TRUE;
+    END IF;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT v_iot, '物联网', 'Internet of Things' FROM DUAL
+     WHERE NOT EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot);
+    IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot
+                   AND BINARY zh_cn = '物联网' AND BINARY en_us = 'Internet of Things')
+       OR (SELECT COUNT(*) FROM sys_menu WHERE parent_id = 0 AND menu_type = 'M'
+           AND path IN ('iot-platform', 'ai', 'video', 'screen')) <> 4 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: incomplete top-level directories or conflicting translation';
     END IF;
     COMMIT;
 

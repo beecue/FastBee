@@ -493,7 +493,7 @@ ai: BEGIN
     DECLARE v_id BIGINT;
     DECLARE v_matches INT;
     IF NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID()) OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
-       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify') THEN
+       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify','legacy') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: invalid AI migration session';
     END IF;
     IF p_mode = 'create' THEN
@@ -576,7 +576,7 @@ ai: BEGIN
         actual_id BIGINT NULL UNIQUE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     INSERT INTO fb_ai_menu (seq, parent_seq, kind, route_path, component, perm, zh, en, icon) VALUES
-    (1, 0, 'M', 'ai', NULL, '', '智能助手', 'AI', 'chat'),
+    (1, 0, 'M', 'ai', NULL, '', '人工智能', 'Artificial Intelligence', 'chat'),
     (2, 1, 'C', 'chat', 'ai/chat/index', 'ai:chat:add', '物联网助手', 'IoT assistant', 'message'),
     (3, 1, 'C', 'chatRecord', 'ai/chatRecord/index', 'ai:chatRecord:list', '运行记录', 'Run history', 'list'),
     (4, 1, 'C', 'modelService', 'ai/modelService/index', 'ai:model:list', '模型管理', 'Model management', 'system'),
@@ -591,6 +591,11 @@ ai: BEGIN
     (13, 4, 'F', '#', '', 'ai:model:add', '新增模型', 'Add model', '#'),
     (14, 4, 'F', '#', '', 'ai:model:edit', '编辑模型', 'Edit model', '#'),
     (15, 4, 'F', '#', '', 'ai:model:remove', '删除模型', 'Delete model', '#');
+
+    -- 旧 3.0.0 只能按变更前的整套菜单和译文通过校验，随后在目录事务中更名。
+    IF p_mode = 'legacy' THEN
+        UPDATE fb_ai_menu SET zh = '智能助手', en = 'AI' WHERE seq = 1;
+    END IF;
 
     -- 用户和角色权限均按逗号拆分。逐项检查保留的 ai: 前缀，避免旧角色因新增接口意外获权。
     -- 2.1 存在指向历史空缺 ID 的角色关联。保留原记录，仅拦截可能被自增分配的 ID。
@@ -654,6 +659,7 @@ COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 install_empty: BEGIN
     DECLARE v_external BOOLEAN;
+    DECLARE v_iot BIGINT DEFAULT 0;
     DECLARE v_center BIGINT;
     DECLARE v_item BIGINT;
     DECLARE v_catalog_changed BOOLEAN DEFAULT FALSE;
@@ -714,7 +720,12 @@ install_empty: BEGIN
            OR (SELECT COUNT(DISTINCT language) FROM app_language WHERE language IN ('zh-CN','en-US')) <> 2
            OR (SELECT COUNT(*) FROM sys_dict_type x JOIN sys_dict_type_translate t ON x.dict_id = t.id) < 48
            OR (SELECT COUNT(*) FROM sys_dict_data x JOIN sys_dict_data_translate t ON x.dict_code = t.id) < 309
-           OR (SELECT COUNT(*) FROM sys_menu x JOIN sys_menu_translate t ON x.menu_id = t.id) < 184 THEN
+           OR (SELECT COUNT(*) FROM sys_menu x JOIN sys_menu_translate t ON x.menu_id = t.id) < 185
+           OR (SELECT COUNT(*) FROM sys_menu WHERE parent_id = 0 AND menu_type = 'M'
+               AND path IN ('iot-platform', 'ai', 'video', 'screen')) <> 4
+           OR NOT EXISTS (SELECT 1 FROM sys_menu m JOIN sys_menu_translate t ON t.id = m.menu_id
+                          WHERE m.parent_id = 0 AND BINARY m.path = 'iot-platform' AND BINARY m.menu_name = '物联网'
+                            AND BINARY t.zh_cn = '物联网' AND BINARY t.en_us = 'Internet of Things') THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: partial installation or missing seed data, verify backup before recovery';
         END IF;
         SELECT 'ALREADY_INSTALLED' AS installation, 'CHECK_ONLY' AS verification;
@@ -3854,10 +3865,10 @@ CREATE TABLE `iot_sip_online_outbox` (
 
     -- 3.0 数据中心按路由与权限补齐，不占用旧菜单主键，不向角色分配新权限。
     SELECT COUNT(*), MIN(menu_id) INTO v_delta, v_item FROM sys_menu
-     WHERE (parent_id = 0 AND path = 'dataCenter') OR (parent_id = 0 AND menu_name = '数据中心');
+     WHERE parent_id = v_iot AND (path = 'dataCenter' OR menu_name = '数据中心');
     IF v_delta = 0 THEN
         INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
-        VALUES ('数据中心', 0, 5, 'dataCenter', NULL, 'M', '', 'bar_chart');
+        VALUES ('数据中心', v_iot, 5, 'dataCenter', NULL, 'M', '', 'bar_chart');
         SET v_item = LAST_INSERT_ID();
         IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
            OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
@@ -3865,7 +3876,7 @@ CREATE TABLE `iot_sip_online_outbox` (
         END IF;
         SET v_catalog_changed = TRUE;
     ELSEIF v_delta <> 1 OR NOT EXISTS (
-        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = 0
+        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = v_iot
           AND BINARY path = 'dataCenter' AND menu_type = 'M'
           AND BINARY component <=> NULL AND BINARY perms <=> ''
     ) THEN
@@ -3924,10 +3935,45 @@ CREATE TABLE `iot_sip_online_outbox` (
     IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
 
     CALL fb300_ai('seed');
+
+    -- 顶栏按一级目录分组。保留各业务路由、外链、菜单主键和已有角色关系。
+    -- iot 已由设备管理使用，独立目录仅负责导航，不配置业务权限。
+    IF v_iot = 0 THEN
+        INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
+        VALUES ('物联网', 0, 0, 'iot-platform', NULL, 'M', '', 'iot');
+        SET v_iot = LAST_INSERT_ID();
+        IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_iot)
+           OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: IoT directory id collides with an old grant or translation';
+        END IF;
+
+        -- 先限定原一级菜单，再仅为拥有这些菜单的角色补上无权限的父目录。
+        -- 只在创建目录时执行，避免复跑恢复人工撤销的授权或移动后加的自定义目录。
+        INSERT INTO sys_role_menu (role_id, menu_id)
+        SELECT DISTINCT rm.role_id, v_iot
+          FROM sys_role_menu rm JOIN sys_role r ON r.role_id = rm.role_id
+          JOIN sys_menu m ON m.menu_id = rm.menu_id
+         WHERE m.parent_id = 0 AND m.menu_type IN ('M', 'C') AND m.menu_id <> v_iot
+           AND COALESCE(m.path, '') NOT IN ('ai', 'video', 'screen');
+        UPDATE sys_menu SET parent_id = v_iot
+         WHERE parent_id = 0 AND menu_type IN ('M', 'C') AND menu_id <> v_iot
+           AND COALESCE(path, '') NOT IN ('ai', 'video', 'screen');
+        SET v_catalog_changed = TRUE;
+    END IF;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT v_iot, '物联网', 'Internet of Things' FROM DUAL
+     WHERE NOT EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot);
+    IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_iot
+                   AND BINARY zh_cn = '物联网' AND BINARY en_us = 'Internet of Things')
+       OR (SELECT COUNT(*) FROM sys_menu WHERE parent_id = 0 AND menu_type = 'M'
+           AND path IN ('iot-platform', 'ai', 'video', 'screen')) <> 4 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: incomplete top-level directories or conflicting translation';
+    END IF;
     IF (SELECT COUNT(*) FROM `app_language`) <> 2
        OR (SELECT COUNT(*) FROM `sys_dict_type_translate`) <> 48
        OR (SELECT COUNT(*) FROM `sys_dict_data_translate`) <> 309
-       OR (SELECT COUNT(*) FROM `sys_menu_translate`) <> 184
+       OR (SELECT COUNT(*) FROM `sys_menu_translate`) <> 185
        OR (SELECT COUNT(*) FROM `iot_category`) <> 7
        OR (SELECT COUNT(*) FROM `iot_device`) <> 7
        OR (SELECT COUNT(*) FROM `iot_device_job`) <> 2
@@ -3962,11 +4008,11 @@ CREATE TABLE `iot_sip_online_outbox` (
        OR (SELECT COUNT(*) FROM `sys_dict_data`) <> 309
        OR (SELECT COUNT(*) FROM `sys_dict_type`) <> 48
        OR (SELECT COUNT(*) FROM `sys_job`) <> 3
-       OR (SELECT COUNT(*) FROM `sys_menu`) <> 184
+       OR (SELECT COUNT(*) FROM `sys_menu`) <> 185
        OR (SELECT COUNT(*) FROM `sys_notice`) <> 2
        OR (SELECT COUNT(*) FROM `sys_post`) <> 4
        OR (SELECT COUNT(*) FROM `sys_role`) <> 5
-       OR (SELECT COUNT(*) FROM `sys_role_menu`) <> 305
+       OR (SELECT COUNT(*) FROM `sys_role_menu`) <> 309
        OR (SELECT COUNT(*) FROM `sys_user`) <> 12
        OR (SELECT COUNT(*) FROM `sys_user_post`) <> 2
        OR (SELECT COUNT(*) FROM `sys_user_role`) <> 6
