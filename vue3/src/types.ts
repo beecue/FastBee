@@ -11,8 +11,8 @@ export interface Credentials { username: string; password: string; code?: string
 export interface Registration extends Credentials { phonenumber: string; confirmPassword: string; }
 export interface PasswordInput { oldPassword: string; newPassword: string; }
 export interface CaptchaResult extends ApiResult { captchaEnabled?: boolean; img?: string; uuid?: string; }
-export interface BackendMenu { path: string; name?: string; component?: string; redirect?: string; hidden?: boolean; alwaysShow?: boolean; query?: string; roles?: string[]; permissions?: string[]; meta?: { title?: string; icon?: string; noCache?: boolean; link?: string; breadcrumb?: boolean; activeMenu?: string }; children?: BackendMenu[]; }
-export interface MenuEntry { path: string; title?: string; titleKey?: string; icon?: string; external?: string; children?: MenuEntry[]; }
+export interface BackendMenu { path: string; orderNum?: number | string | null; name?: string; component?: string; redirect?: string; hidden?: boolean; alwaysShow?: boolean; query?: string; roles?: string[]; permissions?: string[]; meta?: { title?: string; icon?: string; noCache?: boolean; link?: string; breadcrumb?: boolean; activeMenu?: string }; children?: BackendMenu[]; }
+export interface MenuEntry { path: string; orderNum?: number; title?: string; titleKey?: string; icon?: string; external?: string; children?: MenuEntry[]; }
 export interface ProfileResult extends ApiResult<User> { roleGroup?: string; postGroup?: string; wxBind?: boolean | string; }
 export interface Notice { noticeId: Id; noticeTitle: string; noticeType?: string | number; noticeContent?: string; createTime?: string; }
 export interface DeviceSummary { deviceId?: Id; deviceName?: string; serialNumber?: string; longitude?: number | string | null; latitude?: number | string | null; networkAddress?: string; status?: number | string; isShadow?: number | string; productName?: string; firmwareVersion?: number | string; activeTime?: string | null; locationWay?: number | string; }

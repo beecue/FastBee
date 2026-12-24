@@ -83,6 +83,62 @@ test('模块导航按后台顺序分组，保留原页面地址、查询参数�
   } finally { c.dispose(); }
 });
 
+test('顶部和侧栏各层按数值升序显示，同值保留后台次序，切换模块进入排序后的首个可用页', async () => {
+  const menus = structuredClone(source);
+  const [iot, ai, video, screen] = menus;
+  iot!.orderNum = 10;
+  ai!.orderNum = '2';
+  video!.orderNum = 0;
+  screen!.orderNum = 2;
+  const [devices, system] = iot!.children!;
+  devices!.orderNum = 9;
+  system!.orderNum = 3;
+  devices!.children![0]!.orderNum = 10;
+  devices!.children!.push(
+    { path: 'hidden', component: 'fixture/index', hidden: true, orderNum: 0 },
+    { path: 'denied', component: 'fixture/index', permissions: ['denied'], orderNum: 1 },
+    { path: 'product', component: 'fixture/index', orderNum: '2' },
+  );
+  ai!.children![0]!.orderNum = 20;
+  ai!.children![1]!.orderNum = 1;
+  const original = structuredClone(menus);
+  const c = await render(menus, '/index', ['ai:chat:add', 'ai:model:list']);
+  try {
+    assert.deepEqual(c.top().map(n => n.props.title), ['视频中心', '人工智能', '数据可视化', '物联网']);
+    assert.equal(c.active(), '/iot-platform');
+    assert.deepEqual(c.indexes(), ['/index', '/system', '/system/log', '/system/log/operlog', '/iot', '/iot/product', '/iot/device']);
+    await c.select('/ai');
+    assert.deepEqual(c.indexes(), ['/ai/modelService', '/ai/chat']);
+    assert.equal(c.f.router.currentRoute.value.path, '/ai/modelService');
+    assert.deepEqual(menus, original);
+  } finally { c.dispose(); }
+});
+
+test('保存后刷新导航，先前迟到的响应或失败的刷新不能覆盖新顺序', async () => {
+  const c = await render(source, '/index', ['ai:chat:add']);
+  try {
+    const { s, handlers } = c.f;
+    let finish!: () => void;
+    const delayed = new Promise<void>(resolve => { finish = resolve; });
+    handlers.set('GET /getRouters', async () => {
+      await delayed;
+      return { body: { code: 200, data: source } };
+    });
+    const stale = s.refreshMenus();
+    await settle();
+    const updated = source.map((item, i) => ({ ...item, orderNum: source.length - i }));
+    handlers.set('GET /getRouters', () => ({ body: { code: 200, data: updated } }));
+    await s.refreshMenus();
+    finish();
+    await stale;
+    handlers.set('GET /getRouters', () => ({ body: { code: 500, msg: 'error' } }));
+    await s.refreshMenus();
+    await settle();
+    assert.deepEqual(c.top().map(n => n.props.title), ['数据可视化', '视频中心', '人工智能', '物联网']);
+    assert.equal(c.active(), '/iot-platform');
+  } finally { c.dispose(); }
+});
+
 test('直达与隐藏编辑页沿用原 IoT 布局，目录授权链在撤权后仍生效', async () => {
   const menus = structuredClone(source);
   menus[0]!.permissions = ['group:view'];

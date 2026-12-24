@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.fastbee.iot.mapper.ProductBundleMapper">
+    <select id="category" resultType="com.fastbee.iot.domain.Category" useCache="false">
+        select category_id as categoryId, category_name as categoryName
+        from iot_category where del_flag = '0'
+        <choose>
+            <when test="id == null">
+                and is_sys = 1 and category_name = '其他'
+            </when>
+            <otherwise>
+                and category_id = #{id}
+                <if test="tenantId != null">and (is_sys = 1 or tenant_id = #{tenantId})</if>
+            </otherwise>
+        </choose>
+        order by category_id limit 1
+        <if test="lock">lock in share mode</if>
+    </select>
+
+    <select id="protocol" resultType="string" useCache="false">
+        select protocol_code from iot_protocol
+        where protocol_code = #{code} and del_flag = 0 and protocol_status = 1
+        <if test="lock">lock in share mode</if>
+    </select>
+
+    <!-- 只读必要字段，正式提交先锁目标产品，再重查标识和设备归属。 -->
+    <select id="target" resultType="com.fastbee.iot.domain.Product" useCache="false">
+        select product_id as productId, product_name as productName, tenant_id as tenantId,
+               tenant_name as tenantName, device_type as deviceType, status, img_url as imgUrl, del_flag as delFlag
+        from iot_product where product_id = #{id} and del_flag = '0'
+        <if test="lock">for update</if>
+    </select>
+
+    <select id="models" resultType="com.fastbee.iot.domain.ThingsModel" useCache="false">
+        select identifier, specs from iot_things_model where product_id = #{id}
+        <if test="lock">for update</if>
+    </select>
+
+    <sql id="serialList">
+        <foreach collection="serials" item="serial" open="(" separator="," close=")">#{serial}</foreach>
+    </sql>
+
+    <select id="existingSerials" resultType="string" useCache="false">
+        select serial_number from iot_device where serial_number in <include refid="serialList"/>
+    </select>
+
+    <select id="bindings" resultMap="com.fastbee.iot.mapper.DeviceMapper.SipBindingResult" useCache="false">
+        select id, device_sip_id, channel_sip_id, product_id, tenant_id, user_id, del_flag
+        from sip_device_channel where device_sip_id in <include refid="serialList"/>
+        <if test="lock">for update</if>
+    </select>
+
+    <insert id="insertModels">
+        insert into iot_things_model
+        (product_id, product_name, tenant_id, tenant_name, identifier, model_name, type, datatype, specs,
+         is_chart, is_history, is_monitor, is_share_perm, is_readonly, model_order, create_by, create_time, remark)
+        values
+        <foreach collection="models" item="m" separator=",">
+            (#{m.productId}, #{m.productName}, #{m.tenantId}, #{m.tenantName}, #{m.identifier}, #{m.modelName},
+             #{m.type}, #{m.datatype}, #{m.specs}, #{m.isChart}, #{m.isHistory}, #{m.isMonitor}, #{m.isSharePerm},
+             #{m.isReadonly}, #{m.modelOrder}, #{m.createBy}, #{m.createTime}, #{m.remark})
+        </foreach>
+    </insert>
+</mapper>

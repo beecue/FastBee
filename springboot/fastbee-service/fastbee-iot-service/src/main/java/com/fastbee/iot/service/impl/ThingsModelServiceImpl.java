@@ -351,12 +351,29 @@ public class ThingsModelServiceImpl implements IThingsModelService {
      * @return
      */
     private String setCacheThingsModelByProductId(Long productId){
+        Map<String, String> things = loadModelDefinitions(productId);
+        String cacheKey = RedisKeyBuilder.buildTSLCacheKey(productId);
+        if (redisCache.containsKey(cacheKey)) {
+            redisCache.deleteObject(cacheKey);
+        }
+        redisCache.hashPutAll(cacheKey, things);
+        Product product = modelSnapshot(productId, things);
+        productMapper.updateThingsModelJson(product);
+        return product.getThingsModelsJson();
+    }
+
+    @Override
+    public boolean updateProductModelSnapshot(Long productId) {
+        return productMapper.updateThingsModelJson(modelSnapshot(productId, loadModelDefinitions(productId))) == 1;
+    }
+
+    private Map<String, String> loadModelDefinitions(Long productId) {
         // 数据库查询物模型集合
         ThingsModel model=new ThingsModel();
         model.setProductId(productId);
         List<ThingsModel> thingsModels=thingsModelMapper.selectThingsModelList(model);
         /*这里key 1.非modbus为 identify  2. 是modbus设备时使用 identify#设备编号*/
-        Map<String, String> things = thingsModels.stream().collect(Collectors.toMap(key -> {
+        return thingsModels.stream().collect(Collectors.toMap(key -> {
                     return key.getIdentifier() + (key.getTempSlaveId() == null ? "" : "#" + key.getTempSlaveId());
                 },
                 value -> {
@@ -372,14 +389,9 @@ public class ThingsModelServiceImpl implements IThingsModelService {
                     dto.setCode(value.getCode());
                     return JSONObject.toJSONString(dto);
                 }));
+    }
 
-        /*缓存到redis*/
-        String cacheKey = RedisKeyBuilder.buildTSLCacheKey(productId);
-        //先删除缓存
-        if ( redisCache.containsKey(cacheKey)){
-            redisCache.deleteObject(cacheKey);
-        }
-        redisCache.hashPutAll(cacheKey, things);
+    private Product modelSnapshot(Long productId, Map<String, String> things) {
         /*组装成原格式数据*/
         Map<String, List<PropertyDto>> result = things.values().stream().map(x -> JSON.parseObject(x, PropertyDto.class))
                 .collect(Collectors.groupingBy(dto -> ThingsModelType.getName(dto.getType())));
@@ -387,8 +399,7 @@ public class ThingsModelServiceImpl implements IThingsModelService {
         Product product = new Product();
         product.setProductId(productId);
         product.setThingsModelsJson(jsonString);
-        productMapper.updateThingsModelJson(product);
-        return jsonString;
+        return product;
     }
 
     /**

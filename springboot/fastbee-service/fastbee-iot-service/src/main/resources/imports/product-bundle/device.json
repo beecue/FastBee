@@ -1,0 +1,15 @@
+{
+  "_instructions": {
+    "导入规则": "仅新增，不覆盖已有数据。保存为 UTF-8 JSON，文件不超过 5 MB。可保留 _instructions。",
+    "targetProductId": "请将 0 替换为可维护的产品 ID，或在页面上选择目标产品。不能同时填写 product。",
+    "devices": "deviceName、serialNumber 必填。请替换示例编号，确保全局唯一。remark 可留空。最多 500 台。视频设备需使用已发布的视频产品和 20 位数字编号。"
+  },
+  "targetProductId": 0,
+  "devices": [
+    {
+      "deviceName": "车间温度计",
+      "serialNumber": "TEMP_001",
+      "remark": null
+    }
+  ]
+}

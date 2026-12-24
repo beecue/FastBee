@@ -30,7 +30,7 @@ export function allowedRoute(route:ReturnType<Router['resolve']>|RouteLocationNo
    return allowed(meta) && (!parents || parents.every(allowed));
  });
 }
-// 同一路径可能由多个后端目录分批返回。逐层合并副本，保留原菜单顺序和全部可见叶子。
+// 同一路径可能由多个后端目录分批返回。先逐层合并副本，再按同级菜单的显示顺序排列。
 function mergeEntries(items: MenuEntry[]): MenuEntry[] {
   const unique = new Map<string, MenuEntry>();
   for (const item of items) {
@@ -43,7 +43,12 @@ function mergeEntries(items: MenuEntry[]): MenuEntry[] {
     const children = mergeEntries([...(previous.children ?? []), ...(item.children ?? [])]);
     unique.set(item.path, { ...preferred, children });
   }
-  return [...unique.values()];
+  const entries = [...unique.values()];
+  // 只重排有排序值的项，内置首页、个人中心和旧版路由保持原位。同值沿用服务端顺序。
+  const ranked = entries.filter(item => item.orderNum !== undefined);
+  ranked.sort((a, b) => a.orderNum! - b.orderNum!);
+  let next = 0;
+  return entries.map(item => item.orderNum === undefined ? item : ranked[next++]!);
 }
 export function visibleNavigation(entries:MenuEntry[],router:Router,roles:string[],permissions:string[],directoryTitles?:Record<string,string>):MenuEntry[]{
  const visible = entries.flatMap(item=>{

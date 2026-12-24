@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { Monitor, MoreFilled, Plus, View } from '@element-plus/icons-vue';
+import { Monitor, MoreFilled, Plus, Upload, View } from '@element-plus/icons-vue';
 import IotCatalog from '../IotCatalog.vue';
 import {ref} from 'vue';import {useServices} from '../../../core/services';import {createAdminList} from '../../../core/admin';import {useIotPage,copy} from '../../../core/iot';import {createProductApi} from '../../../api/iot/product';import {text,type Entity} from '../../../types/admin';import AdminGrid from '../../../components/AdminGrid.vue';
+import ProductBundleImport from './ProductBundleImport.vue';
+
+const bundleOpen = ref(false);
 const view = ref('cards');
 const s=useServices(),api=createProductApi(s.http),page=useIotPage(s,'iot:product:list'),sdk=ref(false),model=createAdminList(s,{title:'iot.title.product',pk:'productId',extraDicts:['iot_network_method'],permission:'iot:product',selection:false,filters:[{key:'productName',label:'iot.field.productName'},{key:'categoryName',label:'iot.field.categoryName'},{key:'status',label:'fields.status',kind:'select',dict:'iot_product_status',valueType:'number'}],columns:[{key:'imgUrl',label:'iot.field.imgUrl',kind:'image'},...['productName','productId','categoryName','status','deviceType','transport','createTime'].map(key=>({key,label:'iot.field.'+key,...(key==='status'?{dict:'iot_product_status'}:key==='deviceType'?{dict:'iot_device_type'}:{})}))],list:api.listProduct});
 function edit(row?:Entity,activeName='basic'){if(!page.allowed(row?'iot:product:edit':'iot:product:add'))return;s.router.push({path:'/iot/product-edit',query:{productId:text(row?.productId??0),pageNum:model.state.query.pageNum,activeName}});}
@@ -17,6 +20,8 @@ defineExpose({model,edit,publish,remove,devices,sdk});
       <IotCatalog v-model:view="view" :model="model">
         <template #toolbar>
           <el-button v-if="page.allowed('iot:product:add')" :icon="Plus" @click="edit()">{{ s.t('admin.add') }}</el-button>
+          <el-button v-if="page.allowed(['iot:product:add', 'iot:device:add'])" :icon="Upload"
+            @click="bundleOpen = true">{{ s.t('bundle.title') }}</el-button>
         </template>
         <template #actions="{ row }">
           <el-button v-if="page.allowed('iot:product:edit')" link type="primary" :icon="View"
@@ -41,5 +46,7 @@ defineExpose({model,edit,publish,remove,devices,sdk});
         </template>
       </IotCatalog>
     </template>
+    <ProductBundleImport v-if="bundleOpen" @close="bundleOpen = false" @success="model.load()"
+      @view="id => edit({ productId: id })" />
   </AdminGrid>
 </template>

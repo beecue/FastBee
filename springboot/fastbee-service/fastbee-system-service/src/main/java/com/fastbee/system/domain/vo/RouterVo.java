@@ -21,6 +21,9 @@ public class RouterVo
      */
     private String path;
 
+    /** 同一父菜单下的显示顺序。 */
+    private Integer orderNum;
+
     /**
      * 是否隐藏路由，当设置 true 的时候该路由不会再侧边栏出现
      */
@@ -55,6 +58,16 @@ public class RouterVo
      * 子路由
      */
     private List<RouterVo> children;
+
+    public Integer getOrderNum()
+    {
+        return orderNum;
+    }
+
+    public void setOrderNum(Integer orderNum)
+    {
+        this.orderNum = orderNum;
+    }
 
     public String getName()
     {

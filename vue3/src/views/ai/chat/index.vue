@@ -278,22 +278,25 @@ onMounted(activate);
         <el-icon><Close /></el-icon>
       </button>
     </header>
-    <section ref="container" class="chat-body" :tabindex="panel ? -1 : undefined" :class="{ 'with-history': !panel && readable && !folded }"
-      :style="{ '--history-width': historyWidth + 'px' }" @keydown.esc="dismiss">
-      <aside v-if="!panel && readable && !folded" class="history">
+    <section ref="container" class="chat-body" :tabindex="panel ? -1 : undefined" :class="{ 'with-history': !panel && readable }"
+      :style="{ '--history-width': folded ? '56px' : historyWidth + 'px' }" @keydown.esc="dismiss">
+      <aside v-if="!panel && readable" class="history" :class="{ folded }">
         <div class="chat-tools">
-          <el-button type="primary" plain :icon="Plus" @click="reset">{{ t('consoleUi.newChat') }}</el-button>
-          <el-button :icon="Refresh" :loading="loading" :title="t('app.refresh')" :aria-label="t('app.refresh')" @click="history()" />
-          <el-button :icon="ArrowLeft" :aria-label="t('consoleUi.historyToggle')" :title="t('consoleUi.historyToggle')"
-            :aria-expanded="true" @click="folded = true" />
+          <el-button :type="folded ? 'default' : 'primary'" plain :icon="Plus" :aria-label="t('consoleUi.newChat')"
+            :title="folded ? t('consoleUi.newChat') : undefined" @click="reset">
+            <template v-if="!folded" #default>{{ t('consoleUi.newChat') }}</template>
+          </el-button>
+          <el-button v-if="!folded" :icon="Refresh" :loading="loading" :title="t('app.refresh')" :aria-label="t('app.refresh')" @click="history()" />
+          <el-button :icon="folded ? ArrowRight : ArrowLeft" :aria-label="t('consoleUi.historyToggle')" :title="t('consoleUi.historyToggle')"
+            :aria-expanded="!folded" @click="folded = !folded" />
         </div>
-        <div class="history-links">
+        <div v-if="!folded" class="history-links">
           <ChatHelp />
           <RouterLink v-if="recordsVisible" :to="recordsPath"><el-icon><View /></el-icon>{{ t('copilot.records') }}</RouterLink>
         </div>
-        <ChatHistory :rows="sessions" :session="session" :loading="loading" :failed="historyFailed" :total="total"
+        <ChatHistory v-show="!folded" :rows="sessions" :session="session" :loading="loading" :failed="historyFailed" :total="total"
           @select="open" @more="history(true)" @retry="history()" />
-        <div role="separator" tabindex="0" class="resizer" aria-orientation="vertical" :aria-label="t('copilot.resize')"
+        <div v-if="!folded" role="separator" tabindex="0" class="resizer" aria-orientation="vertical" :aria-label="t('copilot.resize')"
           aria-valuemin="224" aria-valuemax="480" :aria-valuenow="historyWidth"
           @pointerdown.prevent="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resize"
           @keydown.left.prevent="setWidth(historyWidth - 16)" @keydown.right.prevent="setWidth(historyWidth + 16)"
@@ -326,10 +329,8 @@ onMounted(activate);
               :aria-expanded="historyOpen" @click="historyOpen = !historyOpen"><el-icon><Timer /></el-icon></button>
           </div>
         </template>
-        <div v-else class="chat-tools inline-tools" :class="{ compact: readable && !folded }">
-          <el-button v-if="folded && readable" :icon="ArrowRight" :aria-label="t('consoleUi.historyToggle')"
-            :aria-expanded="false" @click="folded = false">{{ t('ai.recent') }}</el-button>
-          <el-button v-else-if="readable" :icon="Timer" :aria-expanded="historyOpen"
+        <div v-else class="chat-tools inline-tools" :class="{ compact: readable }">
+          <el-button v-if="readable" :icon="Timer" :aria-expanded="historyOpen"
             @click="historyOpen = !historyOpen">{{ t('ai.recent') }}</el-button>
           <el-button type="primary" plain :icon="Plus" @click="reset">{{ t('ai.newChat') }}</el-button>
           <ChatHelp compact />
@@ -411,14 +412,17 @@ button:not(.el-button):not(:disabled):hover,.history-links a:hover,button[aria-e
 .chat-tools .el-button + .el-button { margin:0 }
 .chat-tools .el-button { padding:8px; width:32px }
 .chat-tools .el-button:first-child { flex:1; font-size:14px; font-weight:600; min-width:0 }
+.history.folded { padding:12px 0 }
+.history.folded .chat-tools { flex-direction:column }
+.history.folded .chat-tools .el-button {
+  flex:none; height:32px; padding:0; font-size:16px; border-radius:8px;
+  background:var(--fb-surface); color:var(--fb-muted); border-color:var(--fb-border);
+}
+.history.folded .el-button:is(:hover,:focus-visible) { color:var(--fb-accent); border-color:var(--fb-accent) }
 .history-links { gap:12px; padding:10px 2px; border-bottom:1px solid var(--fb-border); flex-wrap:wrap }
 .history-links a { color:var(--fb-ink); font-size:12px; gap:6px }
 .resizer { position:absolute; width:12px; height:100%; right:-6px; top:0; z-index:2; cursor:col-resize; touch-action:none }
-.resizer::before {
-  content:""; position:absolute; height:28px; top:calc(50% - 14px); width:4px;
-  background:var(--fb-muted); left:4px; border-radius:2px;
-}
-.resizer:hover::before,.resizer:focus-visible::before { background:var(--fb-accent) }
+.resizer:focus-visible { outline:2px solid var(--fb-accent); outline-offset:-2px }
 .inline-tools { padding:10px 14px }
 .inline-tools .el-button { width:auto }
 .inline-tools .el-button:first-child { flex:none; font-weight:400 }
@@ -472,6 +476,9 @@ footer .el-alert { width:100%; max-width:960px; margin:auto }
 .panel-chat article { margin-block:24px }
 .panel-chat article:first-child { margin-top:4px }
 .panel-chat article:last-child { margin-bottom:8px }
+@container chat (width > 620px) {
+  .history-popup { display:none }
+}
 @container chat (max-width:620px) {
   .with-history { grid-template-columns:minmax(0,1fr) }
   .history { display:none }

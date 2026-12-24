@@ -36,6 +36,11 @@
 		from sys_menu
     </sql>
     
+    <!-- 菜单管理和导航共用同级顺序，排序值相同时按菜单 ID 稳定展示。 -->
+    <sql id="menuDisplayOrder">
+        order by m.parent_id, m.order_num asc, m.menu_id asc
+    </sql>
+
     <select id="selectMenuList" parameterType="SysMenu" resultMap="SysMenuDisplay">
 		select distinct m.menu_id,
 		m.menu_name, t.zh_cn as display_source, t.en_us as display_english,
@@ -54,7 +59,7 @@
 				AND status = #{status}
 			</if>
 		</where>
-		order by parent_id, order_num
+		<include refid="menuDisplayOrder"/>
 	</select>
 	
 	<select id="selectMenuTreeAll" resultMap="SysMenuDisplay">
@@ -65,7 +70,7 @@
 		from sys_menu m
 				 left join sys_menu_translate t on m.menu_id = t.id
 		where m.menu_type in ('M', 'C') and m.status = 0
-		order by m.parent_id, m.order_num
+		<include refid="menuDisplayOrder"/>
 	</select>
 	
 	<select id="selectMenuListByUserId" parameterType="SysMenu" resultMap="SysMenuDisplay">
@@ -88,7 +93,7 @@
 		<if test="status != null and status != ''">
             AND m.status = #{status}
 		</if>
-		order by m.parent_id, m.order_num
+		<include refid="menuDisplayOrder"/>
 	</select>
     
     <select id="selectMenuTreeByUserId" resultMap="SysMenuDisplay">
@@ -103,7 +108,7 @@
 				 left join sys_user u on ur.user_id = u.user_id
 				 left join sys_menu_translate t on m.menu_id = t.id
 		where u.user_id = #{userId} and m.menu_type in ('M', 'C') and m.status = 0  AND ro.status = 0
-		order by m.parent_id, m.order_num
+		<include refid="menuDisplayOrder"/>
 	</select>
 	
 	<select id="selectMenuListByRoleId" resultType="Long">

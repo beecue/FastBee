@@ -65,7 +65,14 @@ export function createDynamicRoutes(router: Router, views: ViewRegistry, layout:
         routes.push({ path, name, props, component: component ?? parent, meta, children: nested.routes, redirect: !link && node.redirect && node.redirect !== 'noRedirect' ? node.redirect : undefined } as RouteRecordRaw);
         // 角色可能只有目录或隐藏详情的授权。保留路由，但不把空目录当成可点击页面。
         const emptyDirectory = !link && !nested.menus.length && (componentName === 'Layout' || componentName === 'ParentView');
-        if (!node.hidden && !emptyDirectory) menus.push({ path: query && Object.keys(query).length ? path + '?' + new URLSearchParams(query).toString() : path, title, icon: node.meta?.icon, external: componentName === 'InnerLink' ? undefined : link, children: nested.menus });
+        if (!node.hidden && !emptyDirectory) {
+          const order = node.orderNum == null || String(node.orderNum).trim() === '' ? NaN : Number(node.orderNum);
+          menus.push({
+            path: query && Object.keys(query).length ? path + '?' + new URLSearchParams(query).toString() : path,
+            title, icon: node.meta?.icon, orderNum: Number.isSafeInteger(order) ? order : undefined,
+            external: componentName === 'InnerLink' ? undefined : link, children: nested.menus,
+          });
+        }
       }
       return { routes, menus };
     };

@@ -102,6 +102,9 @@ public interface IThingsModelService
      */
     public String getCacheThingsModelByProductId(Long productId);
 
+    /** 在调用方事务内更新产品物模型 JSON，缓存由调用方在提交后失效。 */
+    boolean updateProductModelSnapshot(Long productId);
+
 
     /**
      * 获取单个物模型获取

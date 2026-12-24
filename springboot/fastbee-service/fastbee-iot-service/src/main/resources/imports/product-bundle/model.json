@@ -1,0 +1,32 @@
+{
+  "_instructions": {
+    "导入规则": "仅新增，不覆盖已有数据。保存为 UTF-8 JSON，文件不超过 5 MB。可保留 _instructions。",
+    "targetProductId": "请将 0 替换为可维护的产品 ID，或在页面上选择目标产品。不能同时填写 product。",
+    "thingsModels": "必填 identifier、modelName、type、datatype 和 specs。type 取 1 属性、2 功能、3 事件。specs.type 必须与 datatype 一致。追加物模型需要未发布产品。",
+    "物模型可选项": "显示和记录开关取 0 或 1，空值默认为 0。isApp 仅兼容空值或 0，modelNameEnUs 请留空。remark 可留空。最多 200 个定义，展开后不超过 2000 项。"
+  },
+  "targetProductId": 0,
+  "thingsModels": [
+    {
+      "identifier": "temperature",
+      "modelName": "环境温度",
+      "type": 1,
+      "datatype": "decimal",
+      "specs": {
+        "type": "decimal",
+        "min": -40,
+        "max": 85,
+        "step": 0.1,
+        "unit": "℃"
+      },
+      "isChart": 1,
+      "isMonitor": 1,
+      "isHistory": 1,
+      "isReadonly": 1,
+      "isSharePerm": null,
+      "isApp": null,
+      "modelNameEnUs": null,
+      "remark": null
+    }
+  ]
+}

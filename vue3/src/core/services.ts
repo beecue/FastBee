@@ -181,11 +181,18 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
     ui.success(t('auth.passwordChanged'));
     await logout();
   }
-  async function refreshLanguageMenus(signal: AbortSignal, current: () => boolean) {
+  // 保存菜单和切换语言都可能重取导航，只应用当前登录下最后发起的刷新。
+  let menuRefresh = 0;
+  async function refreshMenus(signal?: AbortSignal) {
+    const epoch = user.epoch, revision = languageRevision;
+    const current = () => user.epoch === epoch && languageRevision === revision && !!user.token &&
+      user.ready && user.menusReady && !user.needChangePwd && !loggingOut && !signal?.aborted;
+    if (!current()) return;
+    const ticket = ++menuRefresh;
     try {
       const result = await api.menus(signal);
-      if (!current()) return;
-      const source = result.data ?? [];
+      if (!current() || ticket !== menuRefresh || !Array.isArray(result.data)) return;
+      const source = result.data;
       const mapped = routes.install(source, user.roles, user.permissions);
       menus.source = source;
       menus.entries = mapped.entries;
@@ -244,7 +251,7 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
       if (languageWrite === write) languageWrite = undefined;
     });
     languageWrite = write;
-    await Promise.all([write, !retry && user.menusReady ? refreshLanguageMenus(signal, current) : undefined]);
+    await Promise.all([write, !retry && user.menusReady ? refreshMenus(signal) : undefined]);
   }
   async function dictionary(type: string):Promise<DictValue[]> {
     // 合并同版本读取；写后失效和语言/会话切换不能被在途旧响应重新填回缓存。
@@ -264,7 +271,7 @@ export function createServices(options: { pinia: Pinia; router: Router; routes: 
   }
   const confirm=(message:string)=>ui.confirm?.(message)??Promise.resolve(false);
   const prompt=(message:string)=>ui.prompt?.(message)??Promise.resolve(undefined);
-  return { user, menus, tags, preferences, dictionaries, i18n, t, http, api, router, storage, ui, remembered, ensureInfo, ensureMenus, login, ownsLogin, socialLogin, socialLoginToken: accept, logout, changePassword, passwordRequired, unauthorized, clearSession, setLanguage, languageSyncFailed, languageFeedback, dictionary, invalidateDictionary, avatarUrl, confirm, prompt };
+  return { user, menus, tags, preferences, dictionaries, i18n, t, http, api, router, storage, ui, remembered, ensureInfo, ensureMenus, refreshMenus, login, ownsLogin, socialLogin, socialLoginToken: accept, logout, changePassword, passwordRequired, unauthorized, clearSession, setLanguage, languageSyncFailed, languageFeedback, dictionary, invalidateDictionary, avatarUrl, confirm, prompt };
 }
 export type Services = ReturnType<typeof createServices>;
 export const SERVICES: InjectionKey<Services> = Symbol('fastbee.services');

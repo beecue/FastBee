@@ -1,0 +1,19 @@
+{
+  "_instructions": {
+    "导入规则": "仅新增，不覆盖已有数据。保存为 UTF-8 JSON，文件不超过 5 MB。可保留 _instructions。",
+    "product": "productName 必填。categoryId 为空时使用系统分类“其他”。deviceType 取 1 直连、2 网关、3 视频。默认协议 JSON，普通设备默认 MQTT，视频默认 GB28181。",
+    "产品可选项": "networkMethod 取 1 至 4，vertificateMethod 和 locationWay 取 1 至 3，默认均为 1。firmwareType 只兼容空值或 2。remark 可留空。新产品需手动发布。"
+  },
+  "product": {
+    "productName": "环境监测仪",
+    "categoryId": null,
+    "deviceType": 1,
+    "protocolCode": "JSON",
+    "transport": "MQTT",
+    "networkMethod": null,
+    "vertificateMethod": null,
+    "locationWay": null,
+    "firmwareType": null,
+    "remark": null
+  }
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fixture, reply, route } from './r09-fixture';
+import { all, click, fixture, reply, route } from './r09-fixture';
 import { settle } from './memory-renderer';
 import { consume, requestId, sendStream, type Ask } from '../src/core/ai-stream';
 import { createDynamicRoutes } from '../src/router/dynamic';
@@ -65,6 +65,36 @@ test('发送使用当前登录态和语言，处理 JSON 登录过期与改密�
 
 type Chat={draft:string; lines:{content:string;status:string;errorCode?:string}[]; session?:string; send():Promise<void>;
   reset():void; stop():void; open(id:string):Promise<void>; busy:boolean; fault:string};
+test('折叠历史栏保留会话、草稿和自定义宽度，窄栏可以直接新建对话',async()=>{
+  const f=fixture(['ai:chat:add','ai:chatRecord:list','ai:chatRecord:query']);await route(f);
+  f.handlers.set('GET /ai/chatRecord/list',()=>reply({rows:[],total:0}));
+  const m=await f.mount('views/ai/chat/index.vue');
+  const v=(m.mount() as unknown as {$:{setupState:Chat & {historyWidth:number}}}).$.setupState;
+  const sidebar=()=>all(m.container).find(n=>n.type==='aside')!;
+  const buttons=()=>all(sidebar().children[0]!).filter(n=>n.type==='button');
+  const separator=()=>all(sidebar()).find(n=>n.props.role==='separator');
+  try {
+    v.historyWidth=336;v.session=threadId;v.draft='还没发送的问题';await settle();
+    assert.equal(separator()?.props['aria-valuenow'],336);
+    await click(buttons()[2]!);
+    assert.equal(buttons().length,2);
+    assert.ok(buttons()[0]!.props['aria-label']);
+    assert.equal(buttons()[1]!.props['aria-expanded'],false);
+    assert.equal(separator(),undefined);
+    await click(buttons()[1]!);
+    assert.equal(buttons()[2]!.props['aria-expanded'],true);
+    assert.equal(separator()?.props['aria-valuenow'],336);
+    assert.equal(v.session,threadId);
+    assert.equal(v.draft,'还没发送的问题');
+    await click(buttons()[2]!);
+    await click(buttons()[0]!);
+    assert.equal(v.session,undefined);
+    assert.equal(v.draft,'');
+    assert.equal(buttons()[1]!.props['aria-expanded'],false);
+    assert.deepEqual(f.calls.map(call=>call.url),['/ai/chatRecord/list']);
+  } finally {m.unmount()}
+});
+
 test('只有发送权限也能连续追问，新会话清空历史，先显示首段，停止后忽略迟到事件',async t=>{
   const f=fixture(['ai:chat:add']);await route(f);
   const asks:Ask[]=[], signals:AbortSignal[]=[];
