@@ -47,7 +47,7 @@ FastBee integrates device management, data monitoring, and multi-end application
    sudo wget -c https://hub.fastbee.cn/resource/install.sh && bash ./install.sh
    ```
    Select the "Open Source Version" as prompted. The script will automatically pull and start all services.
-3. **Access system**: After deployment, open `http://your-server-ip:port` in a browser. Default account is `admin` and password is `admin123`.
+3. **Access system**: After deployment, open `http://your-server-ip:port` in a browser. A new 3.0.0 installation uses `admin` and `iot_admin` without a required password change at first login. Upgrades keep existing credentials.
 4. **Detailed guide**: Please refer to the [official installation documentation](https://fastbee.cn/doc/install/docker.html).
 
 ---
@@ -76,12 +76,18 @@ Select the target database in DBX, Navicat or the MySQL CLI. Run **one complete 
 
 | Scenario | File | Behavior |
 | --- | --- | --- |
-| New empty database | [fastbee_3.0.0.sql](springboot/sql/3.0.0/fastbee_3.0.0.sql) | Creates 74 tables for MySQL storage, including 4 AI tables, and seeds the catalog and configuration. CAPTCHA is enabled and registration disabled. Complete organization and account provisioning and the first password change separately. No credentials or grants are shipped |
+| New empty database | [fastbee_3.0.0.sql](springboot/sql/3.0.0/fastbee_3.0.0.sql) | Creates 74 MySQL tables and includes the 2.1 release data, organizations, accounts, roles, menus, grants, device examples and protocols. CAPTCHA and registration are enabled by default. The installer sets a new admin password and adds translations, Data Center and AI features |
 | Existing 2.1 database | [fastbee_2.1_update_3.0.0.sql](springboot/sql/3.0.0/fastbee_2.1_update_3.0.0.sql) | Suspend writes and scheduling and verify a restorable backup first. The script detects the 63-table release or 70-table maintenance schema and checks columns, defaults, indexes, foreign keys and historical references. Existing records, accounts and settings are preserved |
 | Complete 3.0.0 installation or upgrade without AI tables | [Same upgrade file](springboot/sql/3.0.0/fastbee_2.1_update_3.0.0.sql) | Suspend writes and scheduling and verify recovery first. After checking the schema, seeds and completion state, the script adds 4 AI tables and 15 menu and action entries with translations. Stop and investigate partial AI schemas or menu conflicts. Never use the installer to repair an existing database |
 
 - Target official MySQL 5.7.35 or 8.0.16, the minimum for 8.0. Use full metadata visibility and privileges for routines, temporary tables, DDL, indexes, references and reads and writes. Confirm InnoDB strict mode, dynamic row format, at least 16 KiB pages and adequate space. The script selects utf8mb4 and handles strict SQL mode and the metadata comparison limit. Both versions use STORED generated columns. MySQL 8.0 also enforces named CHECK constraints. Specify writable columns explicitly.
-- A successful run removes the helper procedures. Running the same file on a completed database checks business data without changing it and returns `CHECK_ONLY`. In an empty database, the installer recognizes the three previous helpers only if their bodies, owner and security mode match. Unknown objects and incomplete migrations stop the import. Preserve the first error and backup, disconnect and reconcile committed DDL before recovery. Restore the matching application and a consistent backup on the same MySQL version. A transaction rollback cannot undo committed DDL.
+**Demo data and deployment**
+
+The installer includes historical third-party links, OAuth tokens, scheduler state, device settings and media endpoints. Import into an isolated environment. Before exposing the service, change the default password and demo credentials, review all accounts and registration settings, and verify bindings, external endpoints and scheduled jobs.
+
+The upgrade preserves role grants and fills missing built-in catalog entries and translations. It retains five unlinked SIP registrations and two mismatched channels only when the entire original sample and the linked device match. The result `ORIGINAL_DEMO_PRESERVED` indicates that ownership still needs review before video use. Other ownership conflicts stop the upgrade.
+
+- A successful run removes the helper procedures. Running the same file on a completed database with a full catalog checks business data without changing it and returns `CHECK_ONLY`. In an empty database, the installer recognizes the three previous helpers only if their bodies, owner and security mode match. Unknown objects and incomplete migrations stop the import. Preserve the first error and backup, disconnect and reconcile committed DDL before recovery. Restore the matching application and a consistent backup on the same MySQL version. A transaction rollback cannot undo committed DDL.
 - External storage requires `@fb_store` set to `taos`, `iotdb` or `influx` and `@fb_outbox = 'SCHEMA_ONLY'` on the same connection. The outbox adds one table to the application database, bringing the total to 75. Optional fresh-install settings `@fb_captcha` and `@fb_registration` accept lowercase strings `'true'` and `'false'`. Keep external delivery suspended, avoid retries on unknown outcomes and pause tasks without definitions. Check cross-database dependencies and historical ownership separately. SQL cannot verify an external backup.
 - **Docker** requires a [3.0.0 deployment bundle](docker/README.md) with matching application and Web artifacts. A new volume imports the install file once. Java waits for the database schema and seeds. Upgrade existing volumes explicitly. Do not load the historic `springboot/sql/fastbee.sql` dump or change MySQL versions on an existing volume.
 

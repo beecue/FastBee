@@ -1,5 +1,5 @@
 -- FastBee 2.1 → 3.0.0 增量及无 AI 的完整 3.0.0 补齐。停写并验证同版备份可恢复后，在原业务库直接执行整个文件。
--- 自动区分正式标签 63 表与维护版 70 表，逐项比对实际结构。完整目标仅复核，不覆盖业务记录。
+-- 自动区分正式标签 63 表与维护版 70 表，逐项比对实际结构。补齐缺少的目录与译文，不重置用户、密码、授权或已有配置。
 -- 核对跨库依赖、历史归属及业务写入方。D10、D12、D13、T01 的未决归属不可从当前设备或默认值推断。
 -- SQL 无法证明库外备份及业务归属。Docker 升级工具先对备份做隔离恢复和逐表比较。
 -- 仅用全新独占连接，客户端须支持 DELIMITER 且遇错即停。禁用“出错后继续”和 --force。
@@ -632,6 +632,12 @@ BEGIN
     DECLARE v_fresh BOOLEAN;
     DECLARE v_protection_columns INT;
     DECLARE v_delta BIGINT;
+    DECLARE v_sample_devices BOOLEAN;
+    DECLARE v_sample_channels BOOLEAN;
+    DECLARE v_tag_samples BOOLEAN;
+    DECLARE v_center BIGINT;
+    DECLARE v_item BIGINT;
+    DECLARE v_catalog_changed BOOLEAN DEFAULT FALSE;
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
@@ -745,32 +751,127 @@ BEGIN
     END IF;
 
     -- D12 / D13 / T01 只承认唯一且可复核的历史引用，不纠正、删除或改绑既有记录。
+    -- 2.1 标签自带 5 条无对应设备的登记和 2 条冲突通道。仅保留原样，不据此推断归属。
+    -- 按物理列顺序区分 NULL、空串和二进制值，核实整组样例以及唯一的平台设备绑定。
+    IF v_tag AND NOT v_done THEN
+        SET v_sample_devices = ((SELECT IF(COUNT(*) = 6, SHA2(GROUP_CONCAT(
+            SHA2(CONCAT_WS('|',
+                IFNULL(HEX(CAST(`device_id` AS BINARY)), '-'), IFNULL(HEX(CAST(`product_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`product_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_sip_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`device_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`manufacturer` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`model` AS BINARY)), '-'), IFNULL(HEX(CAST(`firmware` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`transport` AS BINARY)), '-'), IFNULL(HEX(CAST(`streamMode` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`online` AS BINARY)), '-'), IFNULL(HEX(CAST(`registerTime` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`lastConnectTime` AS BINARY)), '-'), IFNULL(HEX(CAST(`active_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`ip` AS BINARY)), '-'), IFNULL(HEX(CAST(`port` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`hostAddress` AS BINARY)), '-'), IFNULL(HEX(CAST(`del_flag` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`create_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`create_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`update_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`update_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`remark` AS BINARY)), '-')), 256)
+            ORDER BY `device_id` SEPARATOR ','), 256), NULL)
+        FROM sip_device WHERE `device_id` IN (9,12,13,16,18,19)) <=> '44344bc30fd6c073f445f05abc4e9ee06f114a773ecb2cf3db81315e0a2fbad1');
+        SET v_sample_channels = ((SELECT IF(COUNT(*) = 2, SHA2(GROUP_CONCAT(
+            SHA2(CONCAT_WS('|',
+                IFNULL(HEX(CAST(`id` AS BINARY)), '-'), IFNULL(HEX(CAST(`tenant_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`tenant_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`product_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`product_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`user_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`user_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_sip_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`channel_sip_id` AS BINARY)), '-'), IFNULL(HEX(CAST(`channel_name` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`register_time` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_type` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`channel_type` AS BINARY)), '-'), IFNULL(HEX(CAST(`cityCode` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`civilCode` AS BINARY)), '-'), IFNULL(HEX(CAST(`manufacture` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`model` AS BINARY)), '-'), IFNULL(HEX(CAST(`owner` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`block` AS BINARY)), '-'), IFNULL(HEX(CAST(`address` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`parentId` AS BINARY)), '-'), IFNULL(HEX(CAST(`ipAddress` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`port` AS BINARY)), '-'), IFNULL(HEX(CAST(`password` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`PTZType` AS BINARY)), '-'), IFNULL(HEX(CAST(`PTZTypeText` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`status` AS BINARY)), '-'), IFNULL(HEX(CAST(`longitude` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`latitude` AS BINARY)), '-'), IFNULL(HEX(CAST(`streamId` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`subCount` AS BINARY)), '-'), IFNULL(HEX(CAST(`parental` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`hasAudio` AS BINARY)), '-'), IFNULL(HEX(CAST(`del_flag` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`create_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`create_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`update_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`update_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`remark` AS BINARY)), '-')), 256)
+            ORDER BY `id` SEPARATOR ','), 256), NULL)
+        FROM sip_device_channel WHERE `id` IN (84,102)) <=> '8be1bb0b1cabcdaefdbfa4b03ee8c76d3c0533945158201bab938023aa8f067c');
+    ELSE
+        SET v_sample_devices = ((SELECT IF(COUNT(*) = 6, SHA2(GROUP_CONCAT(
+            SHA2(CONCAT_WS('|',
+                IFNULL(HEX(CAST(`device_id` AS BINARY)), '-'), IFNULL(HEX(CAST(`product_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`product_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_sip_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`device_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`manufacturer` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`model` AS BINARY)), '-'), IFNULL(HEX(CAST(`firmware` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`transport` AS BINARY)), '-'), IFNULL(HEX(CAST(`stream_mode` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`online` AS BINARY)), '-'), IFNULL(HEX(CAST(`register_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`last_connect_time` AS BINARY)), '-'), IFNULL(HEX(CAST(`active_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`ip` AS BINARY)), '-'), IFNULL(HEX(CAST(`port` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`host_address` AS BINARY)), '-'), IFNULL(HEX(CAST(`del_flag` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`create_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`create_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`update_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`update_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`remark` AS BINARY)), '-')), 256)
+            ORDER BY `device_id` SEPARATOR ','), 256), NULL)
+        FROM sip_device WHERE `device_id` IN (9,12,13,16,18,19)) <=> '44344bc30fd6c073f445f05abc4e9ee06f114a773ecb2cf3db81315e0a2fbad1');
+        SET v_sample_channels = ((SELECT IF(COUNT(*) = 2, SHA2(GROUP_CONCAT(
+            SHA2(CONCAT_WS('|',
+                IFNULL(HEX(CAST(`id` AS BINARY)), '-'), IFNULL(HEX(CAST(`tenant_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`tenant_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`product_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`product_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`user_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`user_name` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_sip_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`channel_sip_id` AS BINARY)), '-'), IFNULL(HEX(CAST(`channel_name` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`register_time` AS BINARY)), '-'), IFNULL(HEX(CAST(`device_type` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`channel_type` AS BINARY)), '-'), IFNULL(HEX(CAST(`city_code` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`civil_code` AS BINARY)), '-'), IFNULL(HEX(CAST(`manufacture` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`model` AS BINARY)), '-'), IFNULL(HEX(CAST(`owner` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`block` AS BINARY)), '-'), IFNULL(HEX(CAST(`address` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`parent_id` AS BINARY)), '-'), IFNULL(HEX(CAST(`ip_address` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`port` AS BINARY)), '-'), IFNULL(HEX(CAST(`password` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`ptz_type` AS BINARY)), '-'), IFNULL(HEX(CAST(`ptz_type_text` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`status` AS BINARY)), '-'), IFNULL(HEX(CAST(`longitude` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`latitude` AS BINARY)), '-'), IFNULL(HEX(CAST(`stream_id` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`sub_count` AS BINARY)), '-'), IFNULL(HEX(CAST(`parental` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`has_audio` AS BINARY)), '-'), IFNULL(HEX(CAST(`del_flag` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`create_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`create_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`update_by` AS BINARY)), '-'), IFNULL(HEX(CAST(`update_time` AS BINARY)), '-'),
+                IFNULL(HEX(CAST(`remark` AS BINARY)), '-')), 256)
+            ORDER BY `id` SEPARATOR ','), 256), NULL)
+        FROM sip_device_channel WHERE `id` IN (84,102)) <=> '8be1bb0b1cabcdaefdbfa4b03ee8c76d3c0533945158201bab938023aa8f067c');
+    END IF;
+    SET v_tag_samples = v_sample_devices AND v_sample_channels
+        AND (SELECT COUNT(*) FROM sip_device s JOIN iot_device d ON d.serial_number = s.device_sip_id
+             WHERE s.device_id IN (9,12,13,16,18,19)) = 1
+        AND EXISTS (SELECT 1 FROM sip_device s JOIN iot_device d ON BINARY d.serial_number = BINARY s.device_sip_id
+                    JOIN iot_product p ON p.product_id = d.product_id
+                    WHERE s.device_id = 19 AND d.device_id = 140 AND d.product_id = 88 AND d.user_id = 1
+                      AND d.tenant_id = 1 AND p.tenant_id = 1 AND p.device_type = 3);
     IF EXISTS (SELECT 1 FROM sip_device GROUP BY device_sip_id HAVING COUNT(*) > 1)
        OR EXISTS (SELECT 1 FROM sip_device_channel GROUP BY device_sip_id, channel_sip_id HAVING COUNT(*) > 1)
        OR EXISTS (
             SELECT 1 FROM sip_device s
             LEFT JOIN iot_device d ON d.serial_number = s.device_sip_id
             LEFT JOIN iot_product p ON p.product_id = d.product_id
-            WHERE d.device_id IS NULL OR p.product_id IS NULL OR TRIM(s.device_sip_id) = ''
+            WHERE NOT (v_tag_samples AND s.device_id IN (9,12,13,16,18))
+              AND (d.device_id IS NULL OR p.product_id IS NULL OR TRIM(s.device_sip_id) = ''
                OR BINARY s.device_sip_id <> BINARY d.serial_number
                OR (COALESCE(s.product_id, 0) <> 0 AND s.product_id <> p.product_id)
                OR p.device_type IS NULL OR p.device_type <> 3 OR d.tenant_id IS NULL
-               OR NOT (d.tenant_id <=> p.tenant_id)
+               OR NOT (d.tenant_id <=> p.tenant_id))
        ) OR EXISTS (
             SELECT 1 FROM sip_device_channel c
             LEFT JOIN sip_device s ON s.device_sip_id = c.device_sip_id
             LEFT JOIN iot_device d ON d.serial_number = c.device_sip_id
             LEFT JOIN sys_user u ON u.user_id = c.user_id
-            WHERE s.device_id IS NULL OR d.device_id IS NULL OR u.user_id IS NULL
+            WHERE NOT (v_tag_samples AND c.id IN (84,102))
+              AND (s.device_id IS NULL OR d.device_id IS NULL OR u.user_id IS NULL
                OR BINARY c.device_sip_id <> BINARY d.serial_number OR COALESCE(TRIM(c.channel_sip_id), '') = ''
                OR NOT (c.product_id <=> d.product_id) OR NOT (c.user_id <=> d.user_id)
-               OR NOT (c.tenant_id <=> d.tenant_id)
+               OR NOT (c.tenant_id <=> d.tenant_id))
        ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D12/D13/T01: ambiguous devices, products, owners or channel identifiers';
     END IF;
 
     IF v_tag AND NOT v_done THEN
-        IF EXISTS (SELECT 1 FROM sip_device_channel c WHERE COALESCE(c.`parentId`, '') <> ''
+        IF EXISTS (SELECT 1 FROM sip_device_channel c
+               WHERE NOT (v_tag_samples AND c.id IN (84,102)) AND COALESCE(c.`parentId`, '') <> ''
                 AND BINARY c.`parentId` <> BINARY c.device_sip_id
                 AND (BINARY c.`parentId` = BINARY c.channel_sip_id OR NOT EXISTS (
                     SELECT 1 FROM sip_device_channel p WHERE BINARY p.device_sip_id = BINARY c.device_sip_id
@@ -779,7 +880,8 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D13: old channel parent conflict';
         END IF;
     ELSE
-        IF EXISTS (SELECT 1 FROM sip_device_channel c WHERE COALESCE(c.parent_id, '') <> ''
+        IF EXISTS (SELECT 1 FROM sip_device_channel c
+               WHERE NOT (v_tag_samples AND c.id IN (84,102)) AND COALESCE(c.parent_id, '') <> ''
                 AND BINARY c.parent_id <> BINARY c.device_sip_id
                 AND (BINARY c.parent_id = BINARY c.channel_sip_id OR NOT EXISTS (
                     SELECT 1 FROM sip_device_channel p WHERE BINARY p.device_sip_id = BINARY c.device_sip_id
@@ -791,7 +893,7 @@ BEGIN
 
     -- 标签才生成补缺集合。维护版只读核必要的 23 类、83 值和 18 个菜单，保留自定义文本。
     -- 临时目录里的 ref_id 用于识别同号异义，译文绑定的是匹配成功的实际主键。
-    -- 部门菜单 103 只用于复核祖先，不能把历史错译纳入 S03。
+    -- 正式标签补全所有原始目录译文。部门菜单 103 使用部门管理译文。
     -- 先整批核业务键、原文、状态和父链，任何冲突都在业务 DDL 前停止。
 
     -- S01  核对 sys_dict_type
@@ -848,7 +950,9 @@ BEGIN
     ('199', '0', 'rule_script_language', '规则脚本语言', '0', 'Rule scripting language'),
     ('204', '0', 'rule_script_event', '规则脚本事件', '0', 'Rule script events'),
     ('205', '0', 'rule_script_purpose', '规则脚本用途', '0', 'Rule script usage'),
-    ('206', '0', 'rule_script_action', '规则脚本动作', '0', 'Rule script actions');
+    ('206', '0', 'rule_script_action', '规则脚本动作', '0', 'Rule script actions'),
+    ('132', '0', 'dueros_related_device', '小度音箱关联设备', '0', 'DuerOS devices'),
+    ('133', '0', 'dueros_operate_type', '小度音箱操作类型', '0', 'DuerOS operations');
 
     IF EXISTS (
         SELECT 1 FROM fb_ref_1 s
@@ -1046,7 +1150,159 @@ BEGIN
     ('774', '0', 'rule_script_action', '1', '消息重发', '0', 'The message is retransmitted'),
     ('775', '0', 'rule_script_action', '2', '消息通知', '0', 'Message notifications'),
     ('776', '0', 'rule_script_action', '3', 'Http推送', '0', 'HTTP push'),
-    ('777', '0', 'rule_script_action', '4', 'Mqtt桥接', '0', 'MQTT bridging');
+    ('777', '0', 'rule_script_action', '4', 'Mqtt桥接', '0', 'MQTT bridging'),
+    ('199', '0', 'iot_transport_type', 'TCP', 'TCP', '0', 'TCP'),
+    ('201', '0', 'iot_transport_type', 'UDP', 'UDP', '0', 'UDP'),
+    ('258', '0', 'iot_modbus_data_type', 'bit', '位', '0', 'Bit'),
+    ('259', '0', 'dueros_related_device', 'LIGHT', '电灯', '0', 'Light'),
+    ('260', '0', 'dueros_related_device', 'AIR_CONDITION', '空调', '0', 'Air conditioner'),
+    ('261', '0', 'dueros_related_device', 'CURTAIN', '窗帘', '0', 'Curtain'),
+    ('262', '0', 'dueros_related_device', 'CURT_SIMP', '窗纱', '0', 'Sheer curtain'),
+    ('263', '0', 'dueros_related_device', 'SOCKET', '插座', '0', 'Socket'),
+    ('264', '0', 'dueros_related_device', 'SWITCH', '开关', '0', 'Switch'),
+    ('265', '0', 'dueros_related_device', 'FRIDGE', '冰箱', '0', 'Fridge'),
+    ('266', '0', 'dueros_related_device', 'WATER_PURIFIER', '净水器', '0', 'Water purifier'),
+    ('267', '0', 'dueros_related_device', 'HUMIDIFIER', '加湿器', '0', 'Humidifier'),
+    ('268', '0', 'dueros_related_device', 'DEHUMIDIFIER', '除湿器', '0', 'Dehumidifier'),
+    ('269', '0', 'dueros_related_device', 'INDUCTION_COOKER', '电磁炉', '0', 'Induction cooker'),
+    ('270', '0', 'dueros_related_device', 'AIR_PURIFIER', '空气净化器', '0', 'Air purifier'),
+    ('271', '0', 'dueros_related_device', 'WASHING_MACHINE', '洗衣机', '0', 'Washing machine'),
+    ('272', '0', 'dueros_related_device', 'WATER_HEATER', '热水器', '0', 'Water heater'),
+    ('273', '0', 'dueros_related_device', 'GAS_STOVE', '燃气灶', '0', 'Gas stove'),
+    ('274', '0', 'dueros_related_device', 'TV_SET', '电视机', '0', 'TV'),
+    ('275', '0', 'dueros_related_device', 'OTT_BOX', '网络盒子', '0', 'OTT box'),
+    ('276', '0', 'dueros_related_device', 'RANGE_HOOD', '油烟机', '0', 'Range hood'),
+    ('277', '0', 'dueros_related_device', 'FAN', '电风扇', '0', 'Fan'),
+    ('278', '0', 'dueros_related_device', 'PROJECTOR', '投影仪', '0', 'Projector'),
+    ('279', '0', 'dueros_related_device', 'SWEEPING_ROBOT', '扫地机器人', '0', 'Sweeping robot'),
+    ('280', '0', 'dueros_related_device', 'KETTLE', '热水壶', '0', 'Kettle'),
+    ('281', '0', 'dueros_related_device', 'MICROWAVE_OVEN', '微波炉', '0', 'Microwave oven'),
+    ('282', '0', 'dueros_related_device', 'PRESSURE_COOKER', '压力锅', '0', 'Pressure cooker'),
+    ('283', '0', 'dueros_related_device', 'RICE_COOKER', '电饭煲', '0', 'Rice cooker'),
+    ('284', '0', 'dueros_related_device', 'HIGH_SPEED_BLENDER', '破壁机', '0', 'High speed blender'),
+    ('285', '0', 'dueros_related_device', 'AIR_FRESHER', '新风机', '0', 'Fresh air system'),
+    ('286', '0', 'dueros_related_device', 'CLOTHES_RACK', '晾衣架', '0', 'Clothes rack'),
+    ('287', '0', 'dueros_related_device', 'OVEN', '烤箱设备', '0', 'Oven'),
+    ('288', '0', 'dueros_related_device', 'STEAM_OVEN', '蒸烤箱', '0', 'Steam oven'),
+    ('289', '0', 'dueros_related_device', 'STEAM_BOX', '蒸箱', '0', 'Steam box'),
+    ('290', '0', 'dueros_related_device', 'HEATER', '电暖器', '0', 'Heater'),
+    ('291', '0', 'dueros_related_device', 'WINDOW_OPENER', '开窗器', '0', 'Window opener'),
+    ('292', '0', 'dueros_related_device', 'WEBCAM', '摄像头', '0', 'Webcam'),
+    ('293', '0', 'dueros_related_device', 'CAMERA', '相机', '0', 'Camera'),
+    ('294', '0', 'dueros_related_device', 'ROBOT', '机器人', '0', 'Robot'),
+    ('295', '0', 'dueros_related_device', 'PRINTER', '打印机', '0', 'Printer'),
+    ('296', '0', 'dueros_related_device', 'WATER_COOLER', '饮水机', '0', 'Water cooler'),
+    ('297', '0', 'dueros_related_device', 'FISH_TANK', '鱼缸', '0', 'Fish tank'),
+    ('298', '0', 'dueros_related_device', 'WATERING_DEVICE', '浇花器', '0', 'Watering device'),
+    ('299', '0', 'dueros_related_device', 'SET_TOP_BOX', '机顶盒', '0', 'Set top box'),
+    ('300', '0', 'dueros_related_device', 'AROMATHERAPY_MACHINE', '香薰机', '0', 'Aromatherapy machine'),
+    ('301', '0', 'dueros_related_device', 'DVD', 'DVD', '0', 'DVD player'),
+    ('302', '0', 'dueros_related_device', 'SHOE_CABINET', '鞋柜', '0', 'Shoe cabinet'),
+    ('303', '0', 'dueros_related_device', 'WALKING_MACHINE', '走步机', '0', 'Walking pad'),
+    ('304', '0', 'dueros_related_device', 'TREADMILL', '跑步机', '0', 'Treadmill'),
+    ('305', '0', 'dueros_related_device', 'BED', '床', '0', 'Bed'),
+    ('306', '0', 'dueros_related_device', 'YUBA', '浴霸', '0', 'Bathroom heater'),
+    ('307', '0', 'dueros_related_device', 'SHOWER', '花洒', '0', 'Shower'),
+    ('308', '0', 'dueros_related_device', 'BATHTUB', '浴缸', '0', 'Bathtub'),
+    ('309', '0', 'dueros_related_device', 'DISINFECTION_CABINET', '消毒柜', '0', 'Disinfection cabinet'),
+    ('310', '0', 'dueros_related_device', 'DISHWASHER', '洗碗机', '0', 'Dishwasher'),
+    ('311', '0', 'dueros_related_device', 'SOFA', '沙发品类', '0', 'Sofa'),
+    ('312', '0', 'dueros_related_device', 'DOOR_BELL', '门铃', '0', 'Door bell'),
+    ('313', '0', 'dueros_related_device', 'ELEVATOR', '电梯', '0', 'Elevator'),
+    ('314', '0', 'dueros_related_device', 'WEIGHT_SCALE', '体重秤', '0', 'Weight scale'),
+    ('315', '0', 'dueros_related_device', 'BODY_FAT_SCALE', '体脂秤', '0', 'Body fat scale'),
+    ('316', '0', 'dueros_related_device', 'WALL_HUNG_GAS_BOILER', '壁挂炉', '0', 'Wall hung gas boiler'),
+    ('317', '0', 'dueros_related_device', 'SCENE_TRIGGER', '特定设备的组合场景', '0', 'Scene trigger'),
+    ('318', '0', 'dueros_related_device', 'ACTIVITY_TRIGGER', '特定设备的组合场景', '0', 'Activity trigger'),
+    ('319', '0', 'dueros_operate_type', 'turnOn', '打开', '0', 'Turn on'),
+    ('320', '0', 'dueros_operate_type', 'turnOff', '关闭', '0', 'Turn off'),
+    ('321', '0', 'dueros_operate_type', 'timingTurnOn', '定时打开', '0', 'Schedule power on'),
+    ('322', '0', 'dueros_operate_type', 'timingTurnOff', '定时关闭', '0', 'Schedule power off'),
+    ('323', '0', 'dueros_operate_type', 'pause', '暂停', '0', 'Pause'),
+    ('324', '0', 'dueros_operate_type', 'continue', '继续', '0', 'Continue'),
+    ('325', '0', 'dueros_operate_type', 'setColor', '设置颜色', '0', 'Set color'),
+    ('326', '0', 'dueros_operate_type', 'setColorTemperature', '设置灯光色温', '0', 'Set color temperature'),
+    ('327', '0', 'dueros_operate_type', 'incrementColorTemperature', '增高灯光色温', '0', 'Increment color temperature'),
+    ('328', '0', 'dueros_operate_type', 'decrementColorTemperature', '降低灯光色温', '0', 'Decrement color temperature'),
+    ('329', '0', 'dueros_operate_type', 'setBrightnessPercentage', '设置灯光亮度', '0', 'Set brightness percentage'),
+    ('330', '0', 'dueros_operate_type', 'incrementBrightnessPercentage', '调亮灯光', '0', 'Increment brightness percentage'),
+    ('331', '0', 'dueros_operate_type', 'decrementBrightnessPercentage', '调暗灯光', '0', 'Decrement brightness percentage'),
+    ('332', '0', 'dueros_operate_type', 'setPower', '设置功率', '0', 'Set power'),
+    ('333', '0', 'dueros_operate_type', 'incrementPower', '增大功率', '0', 'Increment power'),
+    ('334', '0', 'dueros_operate_type', 'decrementPower', '减小功率', '0', 'Decrement power'),
+    ('335', '0', 'dueros_operate_type', 'incrementTemperature', '升高温度', '0', 'Increment temperature'),
+    ('336', '0', 'dueros_operate_type', 'decrementTemperature', '降低温度', '0', 'Decrement temperature'),
+    ('337', '0', 'dueros_operate_type', 'setTemperature', '设置温度', '0', 'Set temperature'),
+    ('338', '0', 'dueros_operate_type', 'incrementFanSpeed', '增加风速', '0', 'Increment fan speed'),
+    ('339', '0', 'dueros_operate_type', 'decrementFanSpeed', '减小风速', '0', 'Decrement fan speed'),
+    ('340', '0', 'dueros_operate_type', 'setFanSpeed', '设置风速', '0', 'Set fan speed'),
+    ('341', '0', 'dueros_operate_type', 'setGear', '设置档位', '0', 'Set gear'),
+    ('342', '0', 'dueros_operate_type', 'setMode', '设置模式', '0', 'Set mode'),
+    ('343', '0', 'dueros_operate_type', 'unSetMode', '取消设置的模式', '0', 'Cancel mode'),
+    ('344', '0', 'dueros_operate_type', 'timingSetMode', '定时设置模式', '0', 'Timing set mode'),
+    ('345', '0', 'dueros_operate_type', 'timingUnsetMode', '定时取消设置的模式', '0', 'Timing unset mode'),
+    ('346', '0', 'dueros_operate_type', 'incrementVolume', '调高音量', '0', 'Increment volume'),
+    ('347', '0', 'dueros_operate_type', 'decrementVolume', '调低音量', '0', 'Decrement volume'),
+    ('348', '0', 'dueros_operate_type', 'setVolume', '设置音量', '0', 'Set volume'),
+    ('349', '0', 'dueros_operate_type', 'setVolumeMute', '设置静音状态', '0', 'Mute or unmute'),
+    ('350', '0', 'dueros_operate_type', 'decrementTVChannel', '上一个频道', '0', 'Previous TV channel'),
+    ('351', '0', 'dueros_operate_type', 'incrementTVChannel', '下一个频道', '0', 'Next TV channel'),
+    ('352', '0', 'dueros_operate_type', 'setTVChannel', '设置频道', '0', 'Set TV channel'),
+    ('353', '0', 'dueros_operate_type', 'returnTVChannel', '返回上个频道', '0', 'Return to previous TV channel'),
+    ('354', '0', 'dueros_operate_type', 'chargeTurnOn', '开始充电', '0', 'Charge turn on'),
+    ('355', '0', 'dueros_operate_type', 'chargeTurnOff', '停止充电', '0', 'Charge turn off'),
+    ('356', '0', 'dueros_operate_type', 'getTurnOnState', '查询开关状态', '0', 'Get turn on state'),
+    ('357', '0', 'dueros_operate_type', 'getOilCapacity', '查询油量', '0', 'Get oil capacity'),
+    ('358', '0', 'dueros_operate_type', 'getElectricityCapacity', '查询电量', '0', 'Get electricity capacity'),
+    ('359', '0', 'dueros_operate_type', 'setLockState', '上锁/解锁', '0', 'Lock or unlock'),
+    ('360', '0', 'dueros_operate_type', 'getLockState', '查询锁状态', '0', 'Get lock state'),
+    ('361', '0', 'dueros_operate_type', 'setSuction', '设置吸力', '0', 'Set suction'),
+    ('362', '0', 'dueros_operate_type', 'setWaterLevel', '设置水量', '0', 'Set water level'),
+    ('363', '0', 'dueros_operate_type', 'setCleaningLocation', '设置清扫位置', '0', 'Set cleaning location'),
+    ('364', '0', 'dueros_operate_type', 'setComplexActions', '执行自定义复杂动作', '0', 'Set complex actions'),
+    ('365', '0', 'dueros_operate_type', 'setDirection', '设置移动方向', '0', 'Set direction'),
+    ('366', '0', 'dueros_operate_type', 'submitPrint', '打印', '0', 'Submit print'),
+    ('367', '0', 'dueros_operate_type', 'getAirPM25', '查询PM2.5', '0', 'Get PM2.5 level'),
+    ('368', '0', 'dueros_operate_type', 'getAirPM10', '查询PM10', '0', 'Get PM10 level'),
+    ('369', '0', 'dueros_operate_type', 'getCO2Quantity', '查询二氧化碳含量', '0', 'Get CO2 level'),
+    ('370', '0', 'dueros_operate_type', 'getAirQualityIndex', '查询空气质量', '0', 'Get air quality index'),
+    ('371', '0', 'dueros_operate_type', 'getTemperature', '查询温度（当前温度和目标温度）', '0', 'Get temperature'),
+    ('372', '0', 'dueros_operate_type', 'getTemperatureReading', '查询当前温度', '0', 'Get temperature reading'),
+    ('373', '0', 'dueros_operate_type', 'getTargetTemperature', '查询目标温度', '0', 'Get target temperature'),
+    ('374', '0', 'dueros_operate_type', 'getHumidity', '查询湿度', '0', 'Get humidity'),
+    ('375', '0', 'dueros_operate_type', 'getTargetHumidity', '查询目标湿度', '0', 'Get target humidity'),
+    ('376', '0', 'dueros_operate_type', 'getWaterQuality', '查询水质', '0', 'Get water quality'),
+    ('377', '0', 'dueros_operate_type', 'getState', '查询设备所有状态', '0', 'Get state'),
+    ('378', '0', 'dueros_operate_type', 'getTimeLeft', '查询剩余时间', '0', 'Get time left'),
+    ('379', '0', 'dueros_operate_type', 'getRunningStatus', '查询运行状态', '0', 'Get running status'),
+    ('380', '0', 'dueros_operate_type', 'getRunningTime', '查询运行时间', '0', 'Get running time'),
+    ('381', '0', 'dueros_operate_type', 'getLocation', '查询设备所在位置', '0', 'Get location'),
+    ('382', '0', 'dueros_operate_type', 'setTimer', '设备定时', '0', 'Set timer'),
+    ('383', '0', 'dueros_operate_type', 'timingCancel', '取消设备定时', '0', 'Cancel timer'),
+    ('384', '0', 'dueros_operate_type', 'reset', '设备复位', '0', 'Reset'),
+    ('385', '0', 'dueros_operate_type', 'incrementHeight', '升高高度', '0', 'Increment height'),
+    ('386', '0', 'dueros_operate_type', 'decrementHeight', '降低高度', '0', 'Decrement height'),
+    ('387', '0', 'dueros_operate_type', 'setSwingAngle', '设置摆风角度', '0', 'Set swing angle'),
+    ('388', '0', 'dueros_operate_type', 'getFanSpeed', '查询风速', '0', 'Get fan speed'),
+    ('389', '0', 'dueros_operate_type', 'setHumidity', '设置湿度模式', '0', 'Set humidity'),
+    ('390', '0', 'dueros_operate_type', 'incrementHumidity', '增大湿度', '0', 'Increment humidity'),
+    ('391', '0', 'dueros_operate_type', 'decrementHumidity', '降低湿度', '0', 'Decrement humidity'),
+    ('392', '0', 'dueros_operate_type', 'incrementMist', '增大雾量', '0', 'Increment mist'),
+    ('393', '0', 'dueros_operate_type', 'decrementMist', '见效雾量', '0', 'Decrement mist'),
+    ('394', '0', 'dueros_operate_type', 'setMist', '设置雾量', '0', 'Set mist'),
+    ('395', '0', 'dueros_operate_type', 'startUp', '设备启动', '0', 'Start up'),
+    ('396', '0', 'dueros_operate_type', 'setFloor', '设置电梯楼层', '0', 'Set floor'),
+    ('397', '0', 'dueros_operate_type', 'decrementFloor', '电梯按下', '0', 'Decrement floor'),
+    ('398', '0', 'dueros_operate_type', 'incrementFloor', '电梯按上', '0', 'Increment floor'),
+    ('399', '0', 'dueros_operate_type', 'incrementSpeed', '增加速度', '0', 'Increment speed'),
+    ('400', '0', 'dueros_operate_type', 'decrementSpeed', '降低速度', '0', 'Decrement speed'),
+    ('401', '0', 'dueros_operate_type', 'setSpeed', '设置速度', '0', 'Set speed'),
+    ('402', '0', 'dueros_operate_type', 'getSpeed', '获取速度', '0', 'Get speed'),
+    ('403', '0', 'dueros_operate_type', 'getMotionInfo', '获取跑步信息', '0', 'Get motion info'),
+    ('404', '0', 'dueros_operate_type', 'turnOnBurner', '打开灶眼', '0', 'Turn on burner'),
+    ('405', '0', 'dueros_operate_type', 'turnOffBurner', '关闭灶眼', '0', 'Turn off burner'),
+    ('406', '0', 'dueros_operate_type', 'timingTurnOnBurner', '定时打开灶眼', '0', 'Timing turn on burner'),
+    ('407', '0', 'dueros_operate_type', 'timingTurnOffBurner', '定时关闭灶眼', '0', 'Timing turn off burner');
 
     IF EXISTS (
         SELECT 1 FROM fb_ref_2 s
@@ -1234,7 +1490,31 @@ BEGIN
     ('3036', '0', '3033', 'F', '#', '', 'iot:event:edit', NULL, '事件日志修改', '0', 'Event log modification'),
     ('3037', '0', '3033', 'F', '#', '', 'iot:event:remove', NULL, '事件日志删除', '0', 'Event log deletion'),
     ('3038', '0', '3033', 'F', '#', '', 'iot:event:export', NULL, '事件日志导出', '0', 'Event log export'),
-    ('103', '0', '1', 'C', 'dept', 'system/dept/index', 'system:dept:list', '', '部门管理', '0', NULL);
+    ('103', '0', '1', 'C', 'dept', 'system/dept/index', 'system:dept:list', '', '部门管理', '0', 'Department management'),
+    ('4', '0', 0, 'M', 'http://fastbee.cn', NULL, '', '', '蜂信物联', '0', 'FastBee'),
+    ('2104', '0', 0, 'M', 'http://81.71.97.58:18083/', NULL, '', NULL, 'EMQ管理', '0', 'EMQ management'),
+    ('2142', '0', 2142, 'F', '', NULL, 'iot:platform:query', NULL, '平台查询', '0', 'Query platforms'),
+    ('2147', '0', 2007, 'F', '', NULL, 'iot:device:share', NULL, '设备分享', '0', 'Share device'),
+    ('2149', '0', 3047, 'M', 'https://iot.fastbee.cn/bigScreen', NULL, '', NULL, '大屏展示', '0', 'Dashboard'),
+    ('3007', '0', 2000, 'C', 'protocol', 'iot/protocol/index', 'iot:protocol:list', NULL, '协议管理', '0', 'Protocols'),
+    ('3008', '0', 3007, 'F', '#', '', 'iot:protocol:query', NULL, '协议查询', '0', 'Query protocols'),
+    ('3009', '0', 3007, 'F', '#', '', 'iot:protocol:add', NULL, '协议新增', '0', 'Add protocol'),
+    ('3010', '0', 3007, 'F', '#', '', 'iot:protocol:edit', NULL, '协议修改', '0', 'Edit protocol'),
+    ('3011', '0', 3007, 'F', '#', '', 'iot:protocol:remove', NULL, '协议删除', '0', 'Delete protocol'),
+    ('3012', '0', 3007, 'F', '#', '', 'iot:protocol:export', NULL, '协议导出', '0', 'Export protocols'),
+    ('3047', '0', 0, 'M', 'screen', NULL, '', NULL, '数据可视化', '0', 'Data visualization'),
+    ('3048', '0', 3031, 'C', 'mqtt', 'iot/netty/mqtt', 'monitor:server:list', NULL, 'Mqtt统计', '0', 'MQTT statistics'),
+    ('3050', '0', 0, 'M', 'ruleengine', NULL, NULL, NULL, '规则引擎', '0', 'Rule engine'),
+    ('3051', '0', 3050, 'C', 'script', 'iot/scene/script', 'iot:script:list', NULL, '规则脚本', '0', 'Rule scripts'),
+    ('3052', '0', 3051, 'F', '', NULL, 'iot:script:query', NULL, '规则脚本查询', '0', 'Query scripts'),
+    ('3053', '0', 3051, 'F', '', NULL, 'iot:script:add', NULL, '规则脚本新增', '0', 'Add script'),
+    ('3054', '0', 3051, 'F', '', NULL, 'iot:script:edit', NULL, '规则脚本修改', '0', 'Edit script'),
+    ('3056', '0', 3051, 'F', '', NULL, 'iot:script:export', NULL, '规则脚本导出', '0', 'Export scripts'),
+    ('3057', '0', 3051, 'F', '', NULL, 'iot:script:remove', NULL, '规则脚本删除', '0', 'Delete scripts'),
+    ('3058', '0', 0, 'M', 'video', NULL, NULL, NULL, '视频中心', '0', 'Video center'),
+    ('3059', '0', 3058, 'C', 'sip', 'iot/sip/index', 'iot:video:list', NULL, '通道管理', '0', 'Channels'),
+    ('3060', '0', 3058, 'C', 'mediaServer', 'iot/sip/mediaServer', NULL, NULL, '视频配置', '0', 'Video settings'),
+    ('3061', '0', 3050, 'C', 'alert', 'iot/alert/index', 'iot:alert:list', NULL, '告警配置', '0', 'Alert settings');
 
     -- 新装菜单的主键由本库产生，先解析参考父节点，再核实每个子节点的实际父链。
     IF v_fresh THEN
@@ -1286,7 +1566,7 @@ BEGIN
      WHERE (v_tag OR s.required_item = 1) AND s.en_us IS NOT NULL;
     DROP TEMPORARY TABLE fb_ref_3;
 
-    -- 维护版和已完成库不重播 L/S 段。保留已有时区、额外语言、偏好和所有原始数据。
+    -- 维护版和已完成库保留既有语言、时区、偏好及译文，缺少的内置译文随目录事务补齐。
     IF NOT v_tag OR v_done THEN
         IF EXISTS (SELECT 1 FROM app_language
                WHERE language IS NULL OR TRIM(language) = ''
@@ -1296,24 +1576,24 @@ BEGIN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: missing or ambiguous language codes';
         END IF;
         IF EXISTS (
-            SELECT 1 FROM fb_map_1 m LEFT JOIN sys_dict_type_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+            SELECT 1 FROM fb_map_1 m JOIN sys_dict_type_translate t ON t.id = m.id
+             WHERE NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
         ) OR EXISTS (
             SELECT 1 FROM sys_dict_type_translate t LEFT JOIN sys_dict_type p ON p.dict_id = t.id WHERE p.dict_id IS NULL
         ) THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing, orphaned or conflicting translation';
         END IF;
         IF EXISTS (
-            SELECT 1 FROM fb_map_2 m LEFT JOIN sys_dict_data_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+            SELECT 1 FROM fb_map_2 m JOIN sys_dict_data_translate t ON t.id = m.id
+             WHERE NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
         ) OR EXISTS (
             SELECT 1 FROM sys_dict_data_translate t LEFT JOIN sys_dict_data p ON p.dict_code = t.id WHERE p.dict_code IS NULL
         ) THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing, orphaned or conflicting translation';
         END IF;
         IF EXISTS (
-            SELECT 1 FROM fb_map_3 m LEFT JOIN sys_menu_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+            SELECT 1 FROM fb_map_3 m JOIN sys_menu_translate t ON t.id = m.id
+             WHERE NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
         ) OR EXISTS (
             SELECT 1 FROM sys_menu_translate t LEFT JOIN sys_menu p ON p.menu_id = t.id WHERE p.menu_id IS NULL
         ) THEN
@@ -1657,8 +1937,8 @@ CREATE TABLE `iot_sip_online_outbox` (
     IF NOT v_has_ai THEN
         CALL fb300_ai('create');
         CALL fb300_check_shape(v_tag, TRUE, v_external);
-        START TRANSACTION;
     END IF;
+    START TRANSACTION;
     IF v_tag AND NOT v_done THEN
         -- L01 / L02 只有完整标签新建的目录可写，目标表必须仍为空。
         IF EXISTS (SELECT 1 FROM app_language) OR EXISTS (SELECT 1 FROM sys_dict_type_translate)
@@ -1672,72 +1952,148 @@ CREATE TABLE `iot_sip_online_outbox` (
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: unexpected language delta';
         END IF;
 
-        -- S01  只写本次核定缺集，禁止覆盖。
-        SELECT COUNT(*) INTO v_delta FROM fb_map_1 m
-          LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
-        INSERT INTO sys_dict_type_translate (id, zh_cn, en_us)
-        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_1 m
-          LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
-        IF ROW_COUNT() <> v_delta THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: unexpected translation delta';
-        END IF;
-
-        -- S02  只写本次核定缺集，禁止覆盖。
-        SELECT COUNT(*) INTO v_delta FROM fb_map_2 m
-          LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
-        INSERT INTO sys_dict_data_translate (id, zh_cn, en_us)
-        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_2 m
-          LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
-        IF ROW_COUNT() <> v_delta THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: unexpected translation delta';
-        END IF;
-
-        -- S03  只写本次核定缺集，禁止覆盖。
-        SELECT COUNT(*) INTO v_delta FROM fb_map_3 m
-          LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
-        INSERT INTO sys_menu_translate (id, zh_cn, en_us)
-        SELECT m.id, m.zh_cn, m.en_us FROM fb_map_3 m
-          LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
-        IF ROW_COUNT() <> v_delta THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: unexpected translation delta';
-        END IF;
-
-        IF EXISTS (SELECT 1 FROM app_language
-               WHERE language IS NULL OR TRIM(language) = ''
-                  OR (LOWER(TRIM(language)) IN ('zh-cn','en-us') AND BINARY language NOT IN ('zh-CN','en-US')))
-           OR EXISTS (SELECT 1 FROM app_language GROUP BY LOWER(TRIM(language)) HAVING COUNT(*) > 1)
-           OR (SELECT COUNT(*) FROM app_language WHERE BINARY language IN ('zh-CN','en-US')) <> 2 THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: missing or ambiguous language codes';
-        END IF;
-        IF EXISTS (
-            SELECT 1 FROM fb_map_1 m LEFT JOIN sys_dict_type_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
-        ) OR EXISTS (
-            SELECT 1 FROM sys_dict_type_translate t LEFT JOIN sys_dict_type p ON p.dict_id = t.id WHERE p.dict_id IS NULL
-        ) THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing, orphaned or conflicting translation';
-        END IF;
-        IF EXISTS (
-            SELECT 1 FROM fb_map_2 m LEFT JOIN sys_dict_data_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
-        ) OR EXISTS (
-            SELECT 1 FROM sys_dict_data_translate t LEFT JOIN sys_dict_data p ON p.dict_code = t.id WHERE p.dict_code IS NULL
-        ) THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing, orphaned or conflicting translation';
-        END IF;
-        IF EXISTS (
-            SELECT 1 FROM fb_map_3 m LEFT JOIN sys_menu_translate t ON t.id = m.id
-             WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
-        ) OR EXISTS (
-            SELECT 1 FROM sys_menu_translate t LEFT JOIN sys_menu p ON p.menu_id = t.id WHERE p.menu_id IS NULL
-        ) THEN
-            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing, orphaned or conflicting translation';
-        END IF;
     END IF;
+
+    -- S01  只写本次核定缺集，禁止覆盖。
+    SELECT COUNT(*) INTO v_delta FROM fb_map_1 m
+      LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
+    INSERT INTO sys_dict_type_translate (id, zh_cn, en_us)
+    SELECT m.id, m.zh_cn, m.en_us FROM fb_map_1 m
+      LEFT JOIN sys_dict_type_translate t ON t.id = m.id WHERE t.id IS NULL;
+    IF ROW_COUNT() <> v_delta THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: unexpected translation delta';
+    END IF;
+    IF v_delta > 0 THEN SET v_catalog_changed = TRUE; END IF;
+
+    -- S02  只写本次核定缺集，禁止覆盖。
+    SELECT COUNT(*) INTO v_delta FROM fb_map_2 m
+      LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
+    INSERT INTO sys_dict_data_translate (id, zh_cn, en_us)
+    SELECT m.id, m.zh_cn, m.en_us FROM fb_map_2 m
+      LEFT JOIN sys_dict_data_translate t ON t.id = m.id WHERE t.id IS NULL;
+    IF ROW_COUNT() <> v_delta THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: unexpected translation delta';
+    END IF;
+    IF v_delta > 0 THEN SET v_catalog_changed = TRUE; END IF;
+
+    -- S03  只写本次核定缺集，禁止覆盖。
+    SELECT COUNT(*) INTO v_delta FROM fb_map_3 m
+      LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT m.id, m.zh_cn, m.en_us FROM fb_map_3 m
+      LEFT JOIN sys_menu_translate t ON t.id = m.id WHERE t.id IS NULL;
+    IF ROW_COUNT() <> v_delta THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: unexpected translation delta';
+    END IF;
+    IF v_delta > 0 THEN SET v_catalog_changed = TRUE; END IF;
+
+    IF EXISTS (SELECT 1 FROM app_language
+           WHERE language IS NULL OR TRIM(language) = ''
+              OR (LOWER(TRIM(language)) IN ('zh-cn','en-us') AND BINARY language NOT IN ('zh-CN','en-US')))
+       OR EXISTS (SELECT 1 FROM app_language GROUP BY LOWER(TRIM(language)) HAVING COUNT(*) > 1)
+       OR (SELECT COUNT(*) FROM app_language WHERE BINARY language IN ('zh-CN','en-US')) <> 2 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'L01/L02: missing or ambiguous language codes';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_map_1 m LEFT JOIN sys_dict_type_translate t ON t.id = m.id
+         WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+    ) OR EXISTS (
+        SELECT 1 FROM sys_dict_type_translate t LEFT JOIN sys_dict_type p ON p.dict_id = t.id WHERE p.dict_id IS NULL
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S01: missing, orphaned or conflicting translation';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_map_2 m LEFT JOIN sys_dict_data_translate t ON t.id = m.id
+         WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+    ) OR EXISTS (
+        SELECT 1 FROM sys_dict_data_translate t LEFT JOIN sys_dict_data p ON p.dict_code = t.id WHERE p.dict_code IS NULL
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S02: missing, orphaned or conflicting translation';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_map_3 m LEFT JOIN sys_menu_translate t ON t.id = m.id
+         WHERE t.id IS NULL OR NOT (BINARY t.zh_cn <=> BINARY m.zh_cn) OR NOT (BINARY t.en_us <=> BINARY m.en_us)
+    ) OR EXISTS (
+        SELECT 1 FROM sys_menu_translate t LEFT JOIN sys_menu p ON p.menu_id = t.id WHERE p.menu_id IS NULL
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing, orphaned or conflicting translation';
+    END IF;
+
+    -- 3.0 数据中心按路由与权限补齐，不占用旧菜单主键，不向角色分配新权限。
+    SELECT COUNT(*), MIN(menu_id) INTO v_delta, v_item FROM sys_menu
+     WHERE (parent_id = 0 AND path = 'dataCenter') OR (parent_id = 0 AND menu_name = '数据中心');
+    IF v_delta = 0 THEN
+        INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
+        VALUES ('数据中心', 0, 5, 'dataCenter', NULL, 'M', '', 'bar_chart');
+        SET v_item = LAST_INSERT_ID();
+        IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
+           OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: new data center menu collides with an old grant or translation';
+        END IF;
+        SET v_catalog_changed = TRUE;
+    ELSEIF v_delta <> 1 OR NOT EXISTS (
+        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = 0
+          AND BINARY path = 'dataCenter' AND menu_type = 'M'
+          AND BINARY component <=> NULL AND BINARY perms <=> ''
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: ambiguous data center route or permission';
+    END IF;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT menu_id, menu_name, 'Data Center' FROM sys_menu m
+     WHERE menu_id = v_item AND NOT EXISTS (SELECT 1 FROM sys_menu_translate t WHERE t.id = m.menu_id);
+    IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+    SET v_center = v_item;
+    SELECT COUNT(*), MIN(menu_id) INTO v_delta, v_item FROM sys_menu
+     WHERE (parent_id = v_center AND path = 'analysis')
+        OR component = 'dataCenter/analysis' OR LOWER(perms) REGEXP '(^|,)[[:space:][:cntrl:]]*datacenter:analysis:list[[:space:][:cntrl:]]*(,|$)';
+    IF v_delta = 0 THEN
+        INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
+        VALUES ('数据分析', v_center, 2, 'analysis', 'dataCenter/analysis', 'C', 'dataCenter:analysis:list', 'custom');
+        SET v_item = LAST_INSERT_ID();
+        IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
+           OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: new data center menu collides with an old grant or translation';
+        END IF;
+        SET v_catalog_changed = TRUE;
+    ELSEIF v_delta <> 1 OR NOT EXISTS (
+        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = v_center
+          AND BINARY path = 'analysis' AND menu_type = 'C'
+          AND BINARY component <=> 'dataCenter/analysis' AND BINARY perms <=> 'dataCenter:analysis:list'
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: ambiguous data center route or permission';
+    END IF;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT menu_id, menu_name, 'Data analysis' FROM sys_menu m
+     WHERE menu_id = v_item AND NOT EXISTS (SELECT 1 FROM sys_menu_translate t WHERE t.id = m.menu_id);
+    IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+    SELECT COUNT(*), MIN(menu_id) INTO v_delta, v_item FROM sys_menu
+     WHERE (parent_id = v_center AND path = 'history')
+        OR component = 'dataCenter/history' OR LOWER(perms) REGEXP '(^|,)[[:space:][:cntrl:]]*datacenter:history:list[[:space:][:cntrl:]]*(,|$)';
+    IF v_delta = 0 THEN
+        INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, menu_type, perms, icon)
+        VALUES ('历史记录', v_center, 1, 'history', 'dataCenter/history', 'C', 'dataCenter:history:list', 'excel');
+        SET v_item = LAST_INSERT_ID();
+        IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_item)
+           OR EXISTS (SELECT 1 FROM sys_menu_translate WHERE id = v_item) THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: new data center menu collides with an old grant or translation';
+        END IF;
+        SET v_catalog_changed = TRUE;
+    ELSEIF v_delta <> 1 OR NOT EXISTS (
+        SELECT 1 FROM sys_menu WHERE menu_id = v_item AND parent_id = v_center
+          AND BINARY path = 'history' AND menu_type = 'C'
+          AND BINARY component <=> 'dataCenter/history' AND BINARY perms <=> 'dataCenter:history:list'
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D11: ambiguous data center route or permission';
+    END IF;
+    INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+    SELECT menu_id, menu_name, 'Historical records' FROM sys_menu m
+     WHERE menu_id = v_item AND NOT EXISTS (SELECT 1 FROM sys_menu_translate t WHERE t.id = m.menu_id);
+    IF ROW_COUNT() > 0 THEN SET v_catalog_changed = TRUE; END IF;
+
     IF NOT v_has_ai THEN
         CALL fb300_ai('seed');
-        COMMIT;
     END IF;
+    COMMIT;
 
     DROP TEMPORARY TABLE fb_map_1;
     DROP TEMPORARY TABLE fb_map_2;
@@ -1747,7 +2103,8 @@ CREATE TABLE `iot_sip_online_outbox` (
            'FIRST_CHANGE_HOLD' AS bootstrap_gate, 'SCHEDULE_REVIEW_REQUIRED' AS schedule_gate,
            IF(v_external, 'DELIVERY_FROZEN_NO_RETRY', 'MYSQL') AS event_gate,
            IF(v_tag, 'T01_HOLD_DEFAULT_RETAINED', 'NO_TENANT_DEFAULT') AS tenant_gate,
-           IF(v_done AND v_has_ai, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;
+           IF(v_tag_samples, 'ORIGINAL_DEMO_PRESERVED', 'VALIDATED') AS sip_data,
+           IF(v_done AND v_has_ai AND NOT v_catalog_changed, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;
 END$$
 DELIMITER ;
 

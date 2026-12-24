@@ -80,14 +80,64 @@ class InstallationTest(unittest.TestCase):
 
     def test_new_and_repeat(self):
         self.assertIn("COALESCE(@fb_captcha, 'true')", self.sql)
-        self.assertIn("COALESCE(@fb_registration, 'false')", self.sql)
+        self.assertIn("COALESCE(@fb_registration, 'true')", self.sql)
         self.assertIn("WHEN NOT @fb300_legacy AND EXISTS", self.sql)
         self.assertIn("SHA2(REPLACE(routine_definition", self.sql)
         repeat = self.sql.split("CREATE PROCEDURE fb300_install_empty()", 1)[1].split("LEAVE install_empty;")[0]
         self.assertIn("CALL fb300_check_shape(FALSE, TRUE, v_external)", repeat)
         self.assertIn("'ALREADY_INSTALLED'", repeat)
         self.assertNotRegex(repeat, r"(?im)^\s*(?:INSERT |UPDATE |DELETE |ALTER |CREATE TABLE )")
-        self.assertNotRegex(self.sql, r"(?i)INSERT INTO \x60?sys_user\b")
+        self.assertTrue("INSERT INTO `sys_user`" in self.sql)
+
+    def test_full_installation_data(self):
+        # 逐行统计显式列名的种子语句。不要在测试失败时回显示例账号、绑定和令牌。
+        seed = self.sql.split("    -- 2.1 正式标签", 1)[1].split("    -- 3.0.0 补齐", 1)[0]
+        rows = {}
+        for table, values in re.findall(r"(?ms)^    INSERT INTO \x60(\w+)\x60 \([^\n]+\) VALUES\n(.*?);$", seed):
+            self.assertNotIn(table, rows)
+            rows[table] = len(re.findall(r"(?m)^        \(", values))
+        self.assertEqual((42, 1270), (len(rows), sum(rows.values())))
+        for table, count in {"sys_dept": 10, "sys_user": 12, "sys_role": 5, "sys_user_role": 6,
+                             "sys_role_menu": 305, "sys_menu": 166, "sys_config": 5,
+                             "sys_dict_type": 48, "sys_dict_data": 309, "iot_protocol": 5,
+                             "iot_product": 5, "iot_device": 7, "iot_things_model_template": 46,
+                             "sip_device": 6, "sip_device_channel": 2, "iot_social_user": 210,
+                             "sys_job": 3, "qrtz_job_details": 5, "qrtz_triggers": 5}.items():
+            self.assertEqual(count, rows.get(table), table)
+        self.assertEqual(1, seed.count("(1, 103, 'admin',"))
+        self.assertFalse("iot_admin" in seed)
+        self.assertTrue("u.bootstrap_phase = 'N' AND u.bootstrap_revision IS NULL" in self.sql)
+        self.assertTrue("r.role_id = 1 AND r.role_key = 'admin'" in self.sql)
+        self.assertTrue("'ADMIN_READY' AS bootstrap_gate" in self.sql)
+        self.assertEqual(prepare.INSTALL.read_bytes(), (prepare.DATA / "mysql/initdb/fastbee.sql").read_bytes())
+
+    def test_legacy_sip_scope(self):
+        checks = self.up.split("SET v_sample_devices =", 1)[1].split("-- 标签才生成", 1)[0]
+        # 更名前后的样例必须使用同一对完整摘要，例外仍受原始设备与产品归属约束。
+        digests = re.findall(r"<=> '([0-9a-f]{64})'", checks)
+        self.assertEqual(4, len(digests))
+        self.assertEqual(digests[:2], digests[2:])
+        self.assertIn("v_sample_devices AND v_sample_channels", checks)
+        self.assertIn("s.device_id = 19 AND d.device_id = 140 AND d.product_id = 88", checks)
+        self.assertIn("NOT (v_tag_samples AND s.device_id IN (9,12,13,16,18))", checks)
+        self.assertEqual(3, checks.count("NOT (v_tag_samples AND c.id IN (84,102))"))
+        self.assertIn("D12/D13/T01: ambiguous", checks)
+        self.assertNotRegex(self.up, r"(?im)^\s*(?:UPDATE|DELETE FROM|INSERT INTO) \x60?sip_device(?:_channel)?\b")
+
+    def test_catalog_increment_and_result(self):
+        fragments = []
+        for sql in (self.sql, self.up):
+            block = sql.split("    -- 3.0 数据中心", 1)[1].split("    CALL fb300_ai('seed');", 1)[0]
+            fragments.append(block.split("    IF NOT v_has_ai THEN")[0].strip())
+            self.assertEqual(3, block.count("IF v_delta = 0 THEN"))
+            self.assertEqual(3, block.count("FROM sys_role_menu WHERE menu_id = v_item"))
+            self.assertEqual(3, block.count("NOT EXISTS (SELECT 1 FROM sys_menu_translate"))
+            for perm in ("dataCenter:analysis:list", "dataCenter:history:list"):
+                self.assertTrue(perm in block)
+        self.assertEqual(*fragments)
+        # Docker 升级器按最后一列判断演练结果。
+        self.assertTrue("'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;\nEND$$" in self.up)
+        self.assertNotRegex(self.up, r"(?im)^\s*(?:INSERT INTO|UPDATE|DELETE FROM|REPLACE INTO) \x60?sys_(?:user_role|role_menu|user_post)\b")
 
     def test_upgrade_routing(self):
         entry = self.up.split("CREATE PROCEDURE fb300_upgrade()", 1)[1]
@@ -96,7 +146,7 @@ class InstallationTest(unittest.TestCase):
         self.assertIn("SET v_done = (v_protection_columns = 3)", entry)
         self.assertIn("IF (@fb_origin IS NOT NULL", entry)
         self.assertIn("@fb_stage IS NOT NULL", entry)
-        self.assertIn("IF(v_done AND v_has_ai, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP')", entry)
+        self.assertIn("IF(v_done AND v_has_ai AND NOT v_catalog_changed, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP')", entry)
         self.assertLess(entry.index("CALL fb300_check_shape(v_tag, v_done"), entry.index("ALTER TABLE"))
         self.assertIn("CALL fb300_check_shape(v_tag, TRUE", entry)
         self.assertNotRegex(entry, r"(?im)^\s*(?:INSERT INTO|UPDATE|REPLACE INTO) \x60?sys_(?:user|config|role)\b")
@@ -161,6 +211,7 @@ class InstallationTest(unittest.TestCase):
     def test_ai_exact_readiness(self):
         config = (prepare.DATA / "docker-compose.yml").read_text(encoding="utf-8")
         check = config.split("healthcheck:", 1)[1].split("interval:", 1)[0]
+        self.assertIn("SELECT 'ready' FROM DUAL WHERE", check)
         self.assertIn("COUNT(*)=14 AND COUNT(DISTINCT CASE WHEN t.id IS NOT NULL AND BINARY m.perms IN", check)
         self.assertIn("THEN BINARY m.perms END)=14", check)
         self.assertIn("LEFT JOIN sys_menu_translate", check)

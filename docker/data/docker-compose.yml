@@ -48,7 +48,7 @@ services:
         - >-
           MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysql --no-defaults --protocol=TCP
           -h127.0.0.1 -uroot --connect-timeout=3 --batch --skip-column-names "$${MYSQL_DATABASE}"
-          -e "SELECT 'ready' WHERE
+          -e "SELECT 'ready' FROM DUAL WHERE
           (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
           AND table_name='sys_user' AND column_name IN ('bootstrap_phase','bootstrap_revision','fb_bootstrap_valid'))=3
           AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE routine_schema=DATABASE()

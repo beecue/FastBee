@@ -11,8 +11,9 @@ docker compose up -d
 
 使用支持 `service_healthy` 的 Compose。默认使用 MySQL 8.0.16 和按摘要固定的 Java 21 运行镜像。需要 5.7.35 时在首次启动前配置 `FASTBEE_MYSQL_VERSION=5.7.35`，后续保持同一配置。可用 `FASTBEE_JAVA21_IMAGE` 指定已核验的 Java 21 镜像。镜像标签用于复现兼容环境，部署前另行评估所选补丁及镜像的支持情况。
 
-- 容器首次初始化 `fastbee` 库时只读挂载 [mysql/initdb/fastbee.sql](data/mysql/initdb/fastbee.sql)。该文件与[权威新装 SQL](../springboot/sql/3.0.0/fastbee_3.0.0.sql)同步。默认使用 MySQL 存储、开启验证码、关闭注册。无需手动导入或填写会话变量。
-- Java 等待 MySQL 通过 TCP 健康检查。检查覆盖保护列、辅助过程清理、基础种子、4 张 AI 表和带译文的 14 个 AI 权限标识。使用 `docker compose ps` 查看状态，失败时先用 `docker compose logs mysql` 核实首错，不要删除原卷或重复初始化。数据库就绪后仍须核实后端、前端和首次身份引导。新装不附带管理员账号或默认密码。
+- 容器首次初始化 `fastbee` 库时只读挂载 [mysql/initdb/fastbee.sql](data/mysql/initdb/fastbee.sql)。该文件与[权威新装 SQL](../springboot/sql/3.0.0/fastbee_3.0.0.sql)同步。默认使用 MySQL 存储、开启验证码和注册。无需手动导入或填写会话变量。
+- Java 等待 MySQL 通过 TCP 健康检查。检查覆盖保护列、辅助过程清理、基础种子、4 张 AI 表和带译文的 14 个 AI 权限标识。使用 `docker compose ps` 查看状态，失败时先用 `docker compose logs mysql` 核实首错，不要删除原卷或重复初始化。数据库就绪后仍须核实前后端及登录。新装管理员为 `admin`，密码为 `iot_admin`，首次登录不强制改密。升级保留原密码。
+- 新卷保留 2.1 原始演示数据，包括第三方绑定、OAuth 令牌、设备、媒体服务与调度记录。请在隔离环境导入。对外开放前更换示例凭据并核查账号、注册开关、外部地址、历史绑定与定时任务。原版 SIP 样例的归属问题见[数据库说明](../README.md)。
 - 已有库继续使用原 MySQL 镜像及配置。启动检查会拦截常见的 5.7 和 8.0 数据目录混用，无法替代确切补丁核对。升级应用与更换数据库服务端是独立操作。
 
 ## 物联网助手（可选）
