@@ -4,6 +4,12 @@ import type { BackendMenu, MenuEntry } from '../types';
 import { hasAnyPermission, hasAnyRole, safeExternal } from '../utils/security';
 type MenuAccess = Pick<BackendMenu, 'permissions' | 'roles'>;
 export interface ViewRegistry { [key: string]: RouteComponent | (() => Promise<Component>); }
+// 后端旧菜单可能不带 permissions，AI 页仍须同时满足原约束与页面权限。
+const aiPermissions = new Map([
+  ['ai/chat/index', 'ai:chat:add'], ['ai/chatRecord/index', 'ai:chatRecord:list'],
+  ['ai/modelService/index', 'ai:model:list'],
+]);
+
 export function createDynamicRoutes(router: Router, views: ViewRegistry, layout: RouteComponent, parent: RouteComponent, external: RouteComponent) {
   let removers: Array<() => void> = [];
   function clear() { removers.reverse().forEach(remove => remove()); removers = []; }
@@ -19,8 +25,14 @@ export function createDynamicRoutes(router: Router, views: ViewRegistry, layout:
     const branches = new Map<string, MenuAccess[][]>();
     const build = (nodes: BackendMenu[], prefix: string, ancestors: MenuAccess[] = [], directoryTitles: Record<string, string> = {}): { routes: RouteRecordRaw[]; menus: MenuEntry[] } => {
       const routes: RouteRecordRaw[] = [], menus: MenuEntry[] = [];
-      for (const node of nodes) {
+      for (const original of nodes) {
+        let node = original;
         if (!hasAnyRole(roles, node.roles ?? []) || !hasAnyPermission(permissions, node.permissions ?? [])) continue;
+        const required = aiPermissions.get((node.component ?? '').replace(/^\/|\.vue$/g, ''));
+        if (required) {
+          if (!hasAnyPermission(permissions, [required])) continue;
+          node = { ...node, permissions: [required] };
+        }
         const link = safeExternal(node.meta?.link) ?? safeExternal(node.path);
         const path = link ? '/external/' + encodeURIComponent(node.name ?? node.path) : (node.path.startsWith('/') ? node.path : (prefix + '/' + node.path)).replace(/\/+/g, '/');
         const constraints = node.roles?.length || node.permissions?.length

@@ -1,0 +1,355 @@
+"""仅离线验证安装入口。Compose 只解析配置，所有容器读写都用测试替身。"""
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import prepare
+from data import upgrade
+
+
+class InstallationTest(unittest.TestCase):
+    def setUp(self):
+        self.sql = prepare.INSTALL.read_text(encoding="utf-8")
+        self.up = prepare.UPGRADE.read_text(encoding="utf-8")
+
+    def test_direct_files(self):
+        for sql in (self.sql, self.up):
+            with self.subTest(install=sql == self.sql):
+                before, procedures, after = re.split(r"(?m)^DELIMITER (?:\$\$|;)$", sql)
+                self.assertIn("SET NAMES utf8mb4;", before)
+                self.assertIn("@fb300_database = DATABASE()", before)
+                self.assertIn("COALESCE(@fb_store, 'mysql')", before)
+                self.assertNotRegex(sql, r"@fb_(review|dependencies)|EXCLUSIVE_BACKUP_VERIFIED")
+                self.assertNotRegex(sql, r"(?im)^\s*(?:USE |DROP TABLE |TRUNCATE |DELETE FROM |SET FOREIGN_KEY_CHECKS)")
+                self.assertNotRegex(sql, r"(?im)^\s*(?:SOURCE |\\\.)")
+                self.assertLess(before.index("GET_LOCK("), before.index("DROP PROCEDURE"))
+                self.assertLess(before.index("INSERT INTO fb300_entry_guard"), before.index("DROP PROCEDURE"))
+                self.assertIn("BINARY definer = BINARY CURRENT_USER()", before)
+                self.assertIn("GREATEST(@fb300_old_length, 16384)", before)
+                self.assertIn("SET SESSION sql_mode = @fb300_old_mode", after)
+                self.assertIn("RELEASE_LOCK(@fb300_lock)", after)
+                names = re.findall(r"(?m)^CREATE PROCEDURE (\w+)", procedures)
+                self.assertEqual(len(names), 5)
+                self.assertEqual(procedures.count("END$$"), 5)
+                self.assertEqual(procedures.count("SQL SECURITY INVOKER"), 5)
+                self.assertEqual(procedures.count("COMMENT 'FastBee 3.0.0 migration helper'"), 5)
+                self.assertEqual(re.findall(r"DROP PROCEDURE IF EXISTS (\w+)", before), names[::-1])
+                self.assertEqual(re.findall(r"DROP PROCEDURE (\w+)", after), names[::-1])
+                self.assertEqual(re.findall(r"CALL (\w+)\(\);", after), names[-1:])
+                self.assertIn("IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID()", procedures)
+                self.assertIn("DECLARE CONTINUE HANDLER FOR 3141", procedures)
+                self.assertIn("DECLARE CONTINUE HANDLER FOR 3819", procedures)
+
+    def test_same_physical_checks(self):
+        for name in ("fb300_server", "fb300_guards", "fb300_check_shape", "fb300_ai"):
+            def body(sql):
+                return sql.split("CREATE PROCEDURE " + name, 1)[1].split("END$$", 1)[0]
+            self.assertEqual(body(self.sql), body(self.up))
+
+    def test_ai_menu_assignment_guard(self):
+        # 2.1 的历史空缺 ID 应保留，后续自增区间内的旧授权仍须在建表前拦截。
+        ai = self.up.split("CREATE PROCEDURE fb300_ai(", 1)[1].split("END$$", 1)[0]
+        guard = re.search(r"SELECT 1 FROM sys_role_menu r\s+WHERE .*?(?=\n    \)\) THEN)", ai, re.S)
+        self.assertIsNotNone(guard)
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            db.executescript("CREATE TABLE sys_menu(menu_id INTEGER PRIMARY KEY);"
+                             "CREATE TABLE sys_role_menu(menu_id INTEGER);")
+            for current, assigned, blocked in ((None, 1, True), (3061, 2172, False),
+                                               (3061, 3061, False), (3061, 3062, True),
+                                               (3061, 3090, True)):
+                with self.subTest(current=current, assigned=assigned):
+                    db.execute("DELETE FROM sys_menu")
+                    db.execute("DELETE FROM sys_role_menu")
+                    if current is not None:
+                        db.execute("INSERT INTO sys_menu VALUES (?)", (current,))
+                    db.execute("INSERT INTO sys_role_menu VALUES (?)", (assigned,))
+                    self.assertEqual(bool(db.execute(guard.group()).fetchone()), blocked)
+        self.assertRegex(ai, r"SET v_id = LAST_INSERT_ID\(\);\s+"
+                             r"IF EXISTS \(SELECT 1 FROM sys_role_menu WHERE menu_id = v_id\) THEN\s+"
+                             r"SIGNAL SQLSTATE '45000'")
+
+    def test_new_and_repeat(self):
+        self.assertIn("COALESCE(@fb_captcha, 'true')", self.sql)
+        self.assertIn("COALESCE(@fb_registration, 'false')", self.sql)
+        self.assertIn("WHEN NOT @fb300_legacy AND EXISTS", self.sql)
+        self.assertIn("SHA2(REPLACE(routine_definition", self.sql)
+        repeat = self.sql.split("CREATE PROCEDURE fb300_install_empty()", 1)[1].split("LEAVE install_empty;")[0]
+        self.assertIn("CALL fb300_check_shape(FALSE, TRUE, v_external)", repeat)
+        self.assertIn("'ALREADY_INSTALLED'", repeat)
+        self.assertNotRegex(repeat, r"(?im)^\s*(?:INSERT |UPDATE |DELETE |ALTER |CREATE TABLE )")
+        self.assertNotRegex(self.sql, r"(?i)INSERT INTO \x60?sys_user\b")
+
+    def test_upgrade_routing(self):
+        entry = self.up.split("CREATE PROCEDURE fb300_upgrade()", 1)[1]
+        self.assertIn("column_name = 'tenant_id'", entry)
+        self.assertIn("v_protection_columns NOT IN (0,3)", entry)
+        self.assertIn("SET v_done = (v_protection_columns = 3)", entry)
+        self.assertIn("IF (@fb_origin IS NOT NULL", entry)
+        self.assertIn("@fb_stage IS NOT NULL", entry)
+        self.assertIn("IF(v_done AND v_has_ai, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP')", entry)
+        self.assertLess(entry.index("CALL fb300_check_shape(v_tag, v_done"), entry.index("ALTER TABLE"))
+        self.assertIn("CALL fb300_check_shape(v_tag, TRUE", entry)
+        self.assertNotRegex(entry, r"(?im)^\s*(?:INSERT INTO|UPDATE|REPLACE INTO) \x60?sys_(?:user|config|role)\b")
+
+    def test_ai_permission_tokens(self):
+        # 只按两个入口的实际表达式构造离线样本，不连接 MySQL。
+        for sql in (self.sql, self.up):
+            body = sql.split("CREATE PROCEDURE fb300_ai", 1)[1].split("END$$", 1)[0]
+            preflight, completed = body.split("WHILE v_seq <= 15 DO")
+            self.assertIn("p_mode IN ('preflight','seed')", preflight)
+            self.assertIn("s.seq IS NULL", completed)
+            self.assertRegex(preflight, r"FROM sys_role_menu r\s+WHERE r\.menu_id > \(SELECT COALESCE\(MAX\(menu_id\), 0\) FROM sys_menu\)")
+            self.assertIn("FROM sys_role_menu WHERE menu_id = v_id", completed)
+            self.assertNotRegex(body, r"(?i)(?:UPDATE|INSERT INTO|DELETE FROM) sys_role_menu")
+            self.assertNotRegex(body, r"(?i)(?:UPDATE|DELETE FROM) sys_menu\b")
+            for phase in (preflight, completed):
+                for value in ("ai:chat:add", "ai:chat:add,x", "x,ai:chat:add,y", "x,ai:chat:add",
+                              "x, \tai:chat:add", "x,AI:chat:add", "x,,ai:chatRecord:list"):
+                    self.assertTrue(self.ai_matches(phase, value), value)
+                for value in ("", "iot:ai:chat:add", "x,custom:ai:chat:add", "x,aid:chat:add", "x,aiX:chat:add"):
+                    self.assertFalse(self.ai_matches(phase, value), value)
+
+    @staticmethod
+    def ai_matches(text, value):
+        pattern, = re.findall(r"LOWER\(m\.perms\) REGEXP '([^']+)'", text)
+        return re.search(pattern.replace("[:space:][:cntrl:]", r"\s\x00-\x1f\x7f"), value.lower()) is not None
+
+    def test_existing_role_and_ai_completion(self):
+        # 旧角色仍指向原菜单。只演算权限表达式，并核对 SQL 在冲突分支先拒绝、无授权 DML。
+        role_menu = {(8, 701), (9, 702)}
+        custom = {701: "iot:product:list,custom:ai:chat:add", 702: "iot:device:list"}
+        for sql in (self.sql, self.up):
+            body = sql.split("CREATE PROCEDURE fb300_ai", 1)[1].split("END$$", 1)[0]
+            before, after = body.split("WHILE v_seq <= 15 DO")
+            permissions = set(re.findall(r"'(ai:\w+:\w+)'", before))
+            self.assertEqual(14, len(permissions))
+            self.assertIn("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: conflicting AI menu", before)
+            self.assertIn("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: unexpected AI menu", after)
+            self.assertNotIn("INSERT INTO sys_menu ", before)
+            self.assertNotRegex(body, r"(?i)(?:UPDATE|INSERT INTO|REPLACE INTO|DELETE FROM) sys_role(?:_menu)?\b")
+            self.assertTrue(all(menu in custom for _, menu in role_menu))
+            for phase in (before, after):
+                self.assertFalse(any(self.ai_matches(phase, text) for text in custom.values()))
+                for permission in permissions:
+                    for perms in (permission, permission + ",x", "x," + permission + ",y", "x," + permission):
+                        existing = {**custom, 701: perms}
+                        # 按平台对角色菜单的实际拆分方式，旧关联已经包含新增操作。
+                        grants = {token for role, menu in role_menu if role == 8
+                                  for token in existing[menu].strip().split(",")}
+                        self.assertIn(permission, grants)
+                        self.assertTrue(self.ai_matches(phase, existing[701]))
+        # 升级入口保留四表形状比对、旧完整库补建、完成态只核验。部分表不能当成无 AI 的历史库。
+        entry = self.up.split("CREATE PROCEDURE fb300_upgrade()", 1)[1]
+        self.assertLess(entry.index("CALL fb300_check_shape(v_tag, v_done"), entry.index("SET v_has_ai ="))
+        self.assertIn("CALL fb300_ai(IF(v_has_ai, 'verify', 'preflight'))", entry)
+        for mode in ("create", "seed"):
+            self.assertIn(f"IF NOT v_has_ai THEN\n        CALL fb300_ai('{mode}')", entry)
+        self.assertIn("table_name IN ('ai_provider','ai_model','ai_chat_session','ai_chat_message')", self.up)
+        self.assertIn("unexpected table set for 2.1 source or partial migration", self.up)
+        self.assertIn("CALL fb300_ai('verify')", self.sql)
+
+    def test_ai_exact_readiness(self):
+        config = (prepare.DATA / "docker-compose.yml").read_text(encoding="utf-8")
+        check = config.split("healthcheck:", 1)[1].split("interval:", 1)[0]
+        self.assertIn("COUNT(*)=14 AND COUNT(DISTINCT CASE WHEN t.id IS NOT NULL AND BINARY m.perms IN", check)
+        self.assertIn("THEN BINARY m.perms END)=14", check)
+        self.assertIn("LEFT JOIN sys_menu_translate", check)
+        required = set(re.findall(r"'(ai:\w+:\w+)'", check))
+        self.assertEqual(len(required), 14)
+        self.assertEqual(required, set(re.findall(r"'(ai:\w+:\w+)'", self.sql)))
+        root = prepare.SOURCE.parents[1] / "fastbee-ai/src/main/java/com/fastbee/ai"
+        operations = [p for f in root.rglob("*Controller.java")
+                      for p in re.findall(r'@SaCheckPermission\("([^"]+)"\)', f.read_text(encoding="utf-8"))]
+        self.assertCountEqual(operations, required)
+
+        def ready(rows):
+            ai = [(perm, translated) for perm, translated in rows if self.ai_matches(check, perm)]
+            return len(ai) == 14 and {p for p, ok in ai if ok and p in required} == required
+
+        normal = [(p, True) for p in sorted(required)]
+        self.assertTrue(ready(normal + [("iot:ai:chat:add,custom:edit", True)]))
+        self.assertFalse(ready(normal + [normal[0]]))
+        for substitute in ("ai:other:list", normal[1][0], "x," + normal[0][0], normal[0][0].upper()):
+            self.assertFalse(ready([(substitute, True)] + normal[1:]))
+        self.assertFalse(ready([(normal[0][0], False)] + normal[1:]))
+        self.assertFalse(ready(normal + [("x,ai:chat:add", False)]))
+
+    def test_compose(self):
+        self.assertEqual(prepare.INSTALL.read_bytes(), (prepare.DATA / prepare.COPY).read_bytes())
+        for patch_version in ("", "5.7.35"):
+            self.check_compose(prepare.DATA / "docker-compose.yml", patch_version)
+
+    def check_compose(self, path, version="", mirror=False):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("FASTBEE_", "COMPOSE_"))}
+        env["FASTBEE_MYSQL_VERSION"] = version
+        proc = subprocess.run(["docker", "compose", "-f", str(path), "config", "--format", "json"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, check=True)
+        services = json.loads(proc.stdout)["services"]
+        db, java = services["mysql"], services["java"]
+        prefix = "hub.fastbee.cn/" if mirror else ""
+        self.assertEqual(db["image"], prefix + "mysql:" + (version or "8.0.16"))
+        self.assertTrue(java["image"].startswith(prefix + "eclipse-temurin:21-jre-jammy@sha256:"))
+        files = [v for v in db["volumes"] if v["target"].startswith("/docker-entrypoint-initdb.d")]
+        self.assertEqual(len(files), 1)
+        self.assertTrue(files[0]["read_only"])
+        self.assertEqual(Path(files[0]["source"]).read_bytes(), prepare.INSTALL.read_bytes())
+        self.assertIn("docker-entrypoint.sh", db["entrypoint"][2])
+        self.assertIn("mysql/user.frm", db["entrypoint"][2])
+        self.assertIn("mysql.ibd", db["entrypoint"][2])
+        self.assertEqual(java["depends_on"]["mysql"]["condition"], "service_healthy")
+        check = db["healthcheck"]["test"][1]
+        for expected in ("--protocol=TCP", "fb_bootstrap_valid", "fb300_upgrade", "sys_menu_translate", "grep -qx ready"):
+            self.assertIn(expected, check)
+        self.assertTrue(java["environment"]["SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD"]
+                        == db["environment"]["MYSQL_ROOT_PASSWORD"])
+        self.assertTrue(java["environment"]["SPRING_DATA_REDIS_PASSWORD"] == services["redis"]["command"][2])
+
+    def test_volume_version_and_readiness(self):
+        shell = shutil.which("sh")
+        if os.name == "nt":
+            git = Path(shutil.which("git")).resolve().parents[1] / "bin/sh.exe"
+            shell = str(git) if git.is_file() else None
+        if not shell:
+            self.skipTest("需要本地 POSIX shell")
+        config = json.loads(subprocess.check_output(
+            ["docker", "compose", "-f", str(prepare.DATA / "docker-compose.yml"), "config", "--format", "json"],
+            stderr=subprocess.PIPE))["services"]["mysql"]
+        # 仅在合成目录运行版本判断。用固定输出替换两个镜像命令，不调用任何服务或客户端。
+        script = config["entrypoint"][2].replace("$$", "$").replace("datadir=/var/lib/mysql", "datadir=volume")
+        script = script.replace("mysqld --version", 'printf "%s" "$MOCK_VERSION"')
+        script = script.replace('exec docker-entrypoint.sh "$@"', 'printf "%s" "$*"')
+        self.assertNotIn("mysqld", script)
+        self.assertNotIn("exec ", script)
+        check = config["healthcheck"]["test"][1].replace("$$", "$")
+        subprocess.run([shell, "-n", "-c", check], check=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, files in (("fresh", ()), ("old", ("mysql/user.frm",)), ("new", ("mysql.ibd",)),
+                                ("partial", ("mysql/other",)), ("mixed", ("mysql/user.frm", "mysql.ibd"))):
+                cwd = Path(tmp) / name
+                cwd.mkdir()
+                if files:
+                    (cwd / "volume/mysql").mkdir(parents=True)
+                for item in files:
+                    (cwd / "volume" / item).touch()
+                for version, supported in (("5.7.35", "old"), ("8.0.16", "new")):
+                    env = {**os.environ, "MOCK_VERSION": "mock Ver " + version}
+                    run = subprocess.run([shell, "-ec", script, "test", "argument", "option"], cwd=cwd,
+                                         capture_output=True, env=env)
+                    self.assertEqual(run.returncode == 0, name in ("fresh", supported))
+                    self.assertEqual(run.stdout, b"argument option" if not run.returncode else b"")
+
+    def test_package_requires_new_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            (data / "java").mkdir(parents=True)
+            (data / "nginx/vue/assets").mkdir(parents=True)
+            (data / "nginx/vue/index.html").write_text('<script type="module" src="/assets/test.js"></script>', encoding="utf-8")
+            (data / "nginx/vue/assets/test.js").write_bytes(b"// mock")
+            (data / "nginx/nginx.conf").write_bytes((prepare.DATA / "nginx/nginx.conf").read_bytes())
+            for major in (52, 65):
+                with ZipFile(data / "java/fastbee-admin.jar", "w") as jar:
+                    jar.writestr("BOOT-INF/lib/fastbee-ai-3.0.0.jar", b"mock")
+                    jar.writestr("META-INF/MANIFEST.MF", "Start-Class: com.fastbee.FastBeeApplication\nSpring-Boot-Version: 3.5.11\n")
+                    jar.writestr("BOOT-INF/classes/application.yml", "fastbee:\n  version: 3.0.0\n")
+                    jar.writestr("BOOT-INF/classes/com/fastbee/FastBeeApplication.class", bytes.fromhex("cafebabe000000") + bytes([major]))
+                if major == 52:
+                    with self.assertRaises(ValueError):
+                        prepare.prepare(data)
+            with contextlib.redirect_stdout(io.StringIO()):
+                prepare.prepare(data)
+            self.check_compose(data / "docker-compose.yml")
+            self.check_compose(data / "docker-compose-fastbee.yml", mirror=True)
+            self.assertEqual((data / "mysql/upgrade" / upgrade.NAME).read_bytes(), prepare.UPGRADE.read_bytes())
+            with self.assertRaises(ValueError):
+                prepare.prepare(data)
+
+
+class UpgradeTest(unittest.TestCase):
+    def simulate(self, apply=False, fault="", version="8.0.16"):
+        target, replica, image = "1" * 64, "2" * 64, "sha256:" + "3" * 64
+        actions = []
+        result = "maint70\tFIRST_CHANGE_HOLD\tSCHEDULE_REVIEW_REQUIRED\tMYSQL\tNO_TENANT_DEFAULT\t"
+        result += "CHECK_ONLY" if fault == "done" else "RECONCILE_WITH_BACKUP"
+
+        def fake(*args, source=None, output=None, env=None):
+            if args[0] == "inspect":
+                return f"{target} {image} true mysql"
+            if args[0] == "run":
+                self.assertIn("--network=none", args)
+                self.assertIn("--rm", args)
+                self.assertIn(image, args)
+                self.assertNotIn(env["MYSQL_ROOT_PASSWORD"], args)
+                actions.append("start")
+                return replica
+            if args[0] == "stop":
+                self.assertEqual(args[-1], replica)
+                actions.append("stop")
+                return ""
+            self.assertEqual(args[0], "exec")
+            copy = replica in args
+            self.assertTrue(copy or target in args)
+            if "mysqldump" in args:
+                self.assertEqual("--skip-column-statistics" in args, version.startswith("8"))
+                mismatch = (copy and fault == "restore") or (not copy and fault == "drift" and "stop" in actions)
+                output.write(b"changed" if mismatch else b"dump")
+                actions.append("dump")
+                return ""
+            if "SELECT 1" in args:
+                return "1"
+            if upgrade.IDENTITY in args:
+                uuid = ("b" if copy and fault != "identity" else "a") * 36
+                return f"{uuid}\t{version}\t1\tutf8mb4\tutf8mb4_general_ci\t70\t0"
+            data = source.read()
+            if data == b"dump":
+                self.assertTrue(copy)
+                actions.append("restore")
+                return ""
+            self.assertEqual(data, prepare.UPGRADE.read_bytes())
+            if copy:
+                actions.append("rehearse")
+                if fault == "error":
+                    raise RuntimeError("演练停止")
+                if fault == "tamper":
+                    Path(source.name).write_bytes(b"unexpected")
+            else:
+                actions.append("apply")
+            return result
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(upgrade, "docker", fake), \
+                patch.object(subprocess, "run", side_effect=AssertionError("unexpected command")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            if fault and fault != "done":
+                with self.assertRaises(RuntimeError):
+                    upgrade.upgrade("mysql", Path(tmp), apply)
+            else:
+                upgrade.upgrade("mysql", Path(tmp), apply)
+            self.assertEqual(next(Path(tmp).glob("*/fastbee.sql")).read_bytes(), b"dump")
+        self.assertIn("stop", actions)
+        return actions
+
+    def test_dry_run(self):
+        self.assertEqual(self.simulate(), ["dump", "start", "restore", "dump", "rehearse", "stop"])
+
+    def test_apply_after_verified_restore(self):
+        for version in ("5.7.35", "8.0.16"):
+            self.assertEqual(self.simulate(True, version=version),
+                             ["dump", "start", "restore", "dump", "rehearse", "stop", "dump", "apply"])
+
+    def test_refuse_unsafe_or_duplicate_apply(self):
+        for fault in ("identity", "restore", "drift", "error", "tamper", "done"):
+            with self.subTest(fault=fault):
+                self.assertNotIn("apply", self.simulate(True, fault))
+
+
+if __name__ == "__main__":
+    unittest.main()

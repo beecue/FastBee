@@ -1,34 +1,68 @@
--- FastBee 3.0.0  存量增量，禁止对空库或不明来源执行。
--- 本文件供独立审查，未获准联库。仅用支持 DELIMITER 且遇错即停的客户端，禁止 --force。
--- 使用全新独占连接和完整元数据可见性，选定专用业务库，使用 utf8mb4，禁用业务写入和调度。
--- 候选目标为官方 MySQL 5.7.35、8.0.16（8.0 系列最低版本）。实库验收前继续暂停。
--- 需完整元数据可见性、例程、临时表、ALTER 和所涉表的读写权限。确认 InnoDB 动态行格式和足够空间。
--- 5.7 使用额外的 STORED 生成列拒绝非法值，业务 INSERT 须显式列名。8.0 使用强制 CHECK。
--- 原版本若已执行或中断，先核对实际写入、已建对象及一致恢复点，禁止直接重跑或伪报完成。
--- 事先确认补丁、存储、字符集、排序规则、行格式、约束、SQL 模式、备份及配套恢复演练。
--- 在同一连接显式提供 @fb_schema（目标库全名）、@fb_review = 'EXCLUSIVE_BACKUP_VERIFIED'、
--- @fb_store（mysql、taos、iotdb 或 influx）。外置只建 X01，另须 @fb_outbox = 'SCHEMA_ONLY'。
--- @fb_origin 只接受 tag63（v2.1.0 / 984a5e63）或 maint70（维护版 / e31e6e0a）。
--- @fb_stage 只接受 base（完整原态）或 complete（有完成流水且已逐值核对，只读复查业务表）。
--- @fb_dependencies = 'VERIFIED' 表示已核重号、主键、授权、偏好、配置、任务、视图、写入方及历史归属。
--- 核清 D10 历史记录、D12/D13 引用和 T01 租户须另有逐键证据，严禁以默认值或当前设备推算。
--- 执行前按同一快照保留全量键值、备份、预期新增集合及校验记录，隔离期间确保临时空间充足。
--- 部分完成、未销项中断、跨库依赖或历史孤立引用未处理时停。禁止改填 complete 续跑。
--- 本脚本需要例程和临时表权限。先检查同名例程不存在，建例程会隐式提交，不得夹带其他事务。
--- DDL 不可依靠 ROLLBACK 撤回。失败立即停、保留原错和各段状态、断开独占连接并核对落库差集。
--- 遗留例程先核归属，禁止直接覆盖或续跑。按配套恢复点恢复并复核原值和权限后另审。
--- 禁止由脚本成功推导可上线。外置投递冻结，未知结果不得重投，缺任务定义时暂停相关功能。
+-- FastBee 2.1 → 3.0.0 增量及无 AI 的完整 3.0.0 补齐。停写并验证同版备份可恢复后，在原业务库直接执行整个文件。
+-- 自动区分正式标签 63 表与维护版 70 表，逐项比对实际结构。完整目标仅复核，不覆盖业务记录。
+-- 核对跨库依赖、历史归属及业务写入方。D10、D12、D13、T01 的未决归属不可从当前设备或默认值推断。
+-- SQL 无法证明库外备份及业务归属。Docker 升级工具先对备份做隔离恢复和逐表比较。
+-- 仅用全新独占连接，客户端须支持 DELIMITER 且遇错即停。禁用“出错后继续”和 --force。
+-- 目标为官方 MySQL 5.7.35、8.0.16 及支持相同特性的 8.0 后续补丁。使用完整元数据可见性和 DDL 权限。
+-- 外置存储需显式选择 @fb_store = 'taos'、'iotdb' 或 'influx' 及 @fb_outbox = 'SCHEMA_ONLY'。
+-- DDL 隐式提交。中断后先核实首错与已提交对象，部分完成须按一致恢复点恢复，禁止跳过检查续跑。
 
+SET NAMES utf8mb4;
+SET @fb300_database = DATABASE(), @fb300_old_length = @@SESSION.group_concat_max_len;
+SET @fb_store = COALESCE(@fb_store, 'mysql');
+-- 两个入口共用同一库锁，避免并发替换辅助过程。前置检查先于任何持久 DDL。
+SET @fb300_lock = CONCAT('fastbee.300.', SHA1(LOWER(@fb300_database)));
+SET @fb300_acquired = GET_LOCK(@fb300_lock, 0);
+SET @fb300_stop = CASE
+    WHEN @fb300_database IS NULL OR LOWER(@fb300_database) IN ('mysql','sys','information_schema','performance_schema')
+        THEN 'STOP: select a FastBee database'
+    WHEN @fb_schema IS NOT NULL AND BINARY @fb_schema <> BINARY @fb300_database
+        THEN 'STOP: database does not match explicit target'
+    WHEN NOT (@fb300_acquired <=> 1) THEN 'STOP: concurrent FastBee installation or upgrade'
+    WHEN NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE())
+        THEN 'STOP: empty database, use fastbee_3.0.0.sql'
+    WHEN @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
+        THEN 'STOP: enable autocommit, foreign_key_checks and unique_checks'
+    WHEN FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@sql_mode) OR FIND_IN_SET('PAD_CHAR_TO_FULL_LENGTH', @@sql_mode)
+        THEN 'STOP: unsupported session SQL mode'
+    WHEN EXISTS (
+        SELECT 1 FROM information_schema.routines WHERE routine_schema = DATABASE()
+          AND NOT (routine_type = 'PROCEDURE' AND BINARY routine_name IN ('fb300_server','fb300_guards','fb300_ai','fb300_check_shape','fb300_upgrade')
+                   AND security_type = 'INVOKER' AND BINARY definer = BINARY CURRENT_USER()
+                   AND (BINARY routine_comment <=> 'FastBee 3.0.0 migration helper'))
+    ) THEN 'STOP: unknown routine or interrupted migration, check ownership'
+END;
+-- 两版均不支持在过程外写 IF ... SIGNAL。仅拒绝时让临时表报告带原因的重复键。
+SET @fb300_released = IF(@fb300_stop IS NOT NULL AND @fb300_acquired = 1, RELEASE_LOCK(@fb300_lock), 0);
+CREATE TEMPORARY TABLE fb300_entry_guard (reason VARCHAR(96) CHARACTER SET ascii PRIMARY KEY);
+INSERT INTO fb300_entry_guard (reason)
+    SELECT @fb300_stop FROM (SELECT 1 UNION ALL SELECT 2) AS blocked WHERE @fb300_stop IS NOT NULL;
+DROP TEMPORARY TABLE fb300_entry_guard;
+
+DROP PROCEDURE IF EXISTS fb300_upgrade;
+DROP PROCEDURE IF EXISTS fb300_ai;
+DROP PROCEDURE IF EXISTS fb300_check_shape;
+DROP PROCEDURE IF EXISTS fb300_guards;
+DROP PROCEDURE IF EXISTS fb300_server;
+SET SESSION group_concat_max_len = CAST(GREATEST(@fb300_old_length, 16384) AS UNSIGNED);
+-- 过程按创建时的 SQL 模式运行。只在缺少严格模式时补足，不放宽现有校验。
+SET @fb300_old_mode = @@SESSION.sql_mode;
+SET SESSION sql_mode = IF(FIND_IN_SET('STRICT_ALL_TABLES', @fb300_old_mode)
+                       OR FIND_IN_SET('STRICT_TRANS_TABLES', @fb300_old_mode),
+                       @fb300_old_mode, CONCAT_WS(',', NULLIF(@fb300_old_mode, ''), 'STRICT_ALL_TABLES'));
 DELIMITER $$
 
 -- 只接受已识别的官方产品和补丁。先核对元数据能力，再解析对应版本的动态语句。
 CREATE PROCEDURE fb300_server()
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v_visible INT;
     DECLARE v_enforced INT;
     DECLARE v_clause INT;
-    IF BINARY @@version_comment NOT IN ('MySQL Community Server (GPL)', 'MySQL Enterprise Server - Commercial') THEN
+    IF BINARY @@version_comment NOT IN ('MySQL Community Server (GPL)', 'MySQL Enterprise Server - Commercial')
+       AND NOT (BINARY @@version_comment = 'MySQL Community Server - GPL'
+                AND BINARY LEFT(VERSION(), 4) = '8.0.') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unverified MySQL product';
     END IF;
     IF VERSION() NOT REGEXP '^(5[.]7[.]35|8[.]0[.](1[6-9]|[2-9][0-9]|[1-9][0-9]{2,}))(-commercial)?(-log)?$'
@@ -54,12 +88,14 @@ END$$
 -- 仅拼装下列固定片段，不拼接会话传入的数据库名、目标名或 SQL。
 -- 模式 probe 只操作临时表。install 在独占写入期间添加保护。verify 只核对完整定义。
 CREATE PROCEDURE fb300_guards(IN p_mode VARCHAR(8), IN p_done BOOLEAN, IN p_ext BOOLEAN)
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v57 BOOLEAN DEFAULT FALSE;
     DECLARE v_i INT DEFAULT 1;
     DECLARE v_table VARCHAR(40);
     DECLARE v_name VARCHAR(40);
+    DECLARE v_check VARCHAR(40);
     DECLARE v_test VARCHAR(512);
     DECLARE v_expr VARCHAR(640);
     DECLARE v_part VARCHAR(800);
@@ -81,7 +117,7 @@ BEGIN
     ELSEIF p_mode = 'verify' THEN
         IF (SELECT COUNT(*) FROM information_schema.columns
              WHERE table_schema = DATABASE() AND generation_expression <> '') <>
-             IF(v57 AND p_done, 1 + 2 * p_ext, 0)
+             IF(p_done, 1 + 2 * p_ext, 0)
            OR (SELECT COUNT(*) FROM information_schema.table_constraints
              WHERE constraint_schema = DATABASE() AND constraint_type = 'CHECK') <>
              IF(NOT v57 AND p_done, 1 + 2 * p_ext, 0)
@@ -95,11 +131,13 @@ BEGIN
         -- N/P 为空，R 为 1 或 2，C 为 1。使用 ASCII 码避免大小写或排序规则折叠。
         IF v_i = 1 THEN
             SET v_table = 'sys_user';
-            SET v_name = IF(v57, 'fb_bootstrap_valid', 'ck_sys_user_bootstrap');
+            SET v_name = 'fb_bootstrap_valid';
+            SET v_check = 'ck_sys_user_bootstrap';
             SET v_test = 'if(field(ascii(bootstrap_phase),78,80),field(ifnull(bootstrap_revision,256),256),if(field(ascii(bootstrap_phase),82),field(bootstrap_revision,1,2),if(field(ascii(bootstrap_phase),67),field(bootstrap_revision,1),0)))';
         ELSEIF v_i = 2 THEN
             SET v_table = 'iot_sip_online_outbox';
-            SET v_name = IF(v57, 'fb_destination_valid', 'ck_sip_destination');
+            SET v_name = 'fb_destination_valid';
+            SET v_check = 'ck_sip_destination';
             -- ascii_bin 比较会忽略尾部空格。先核实 VARCHAR 的字节数，再按大小写敏感的列规则比较内容。
             SET v_test = CASE BINARY @fb_store
                 WHEN 'taos' THEN 'if(field(length(destination),4),field(destination,char(116,97,111,115)),0)'
@@ -110,7 +148,8 @@ BEGIN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'X01: invalid destination';
             END IF;
         ELSE
-            SET v_name = IF(v57, 'fb_delivery_valid', 'ck_sip_delivery');
+            SET v_name = 'fb_delivery_valid';
+            SET v_check = 'ck_sip_delivery';
             -- P 无票据，I 和 D 的票据必须为 36 个字符。
             SET v_test = 'if(field(ascii(phase),80),field(ifnull(char_length(ticket),37),37),if(field(ascii(phase),73,68),field(char_length(ticket),36),0))';
         END IF;
@@ -118,10 +157,15 @@ BEGIN
         IF v57 THEN
             -- 5.7 不依赖被忽略的 CHECK。合法行计算空数组长度，非法行触发 JSON 文档错误。
             SET v_expr = CONCAT('json_length(if(', v_test, ',_ascii''[]'',_ascii''!''))');
-            SET v_part = CONCAT(' ADD COLUMN ', v_name, ' TINYINT GENERATED ALWAYS AS (', v_expr, ') STORED');
         ELSE
-            SET v_expr = CONCAT(v_test, '>0');
-            SET v_part = CONCAT(' ADD CONSTRAINT ', IF(p_mode = 'probe', CONCAT('fb300_test_',v_i),v_name), ' CHECK (', v_expr, ') ENFORCED');
+            -- MySQL 8.0.16 的多列 CHECK 可能漏检单列 UPDATE（Bug #95189）。
+            -- 任一依赖变化都会重算保护列，CHECK 只引用此列。NULL 也归入非法分支。
+            SET v_expr = CONCAT('if(', v_test, ',1,0)');
+        END IF;
+        SET v_part = CONCAT(' ADD COLUMN ', v_name, ' TINYINT GENERATED ALWAYS AS (', v_expr, ') STORED');
+        IF NOT v57 THEN
+            SET v_part = CONCAT(v_part, ', ADD CONSTRAINT ',
+                IF(p_mode = 'probe', CONCAT('fb300_test_',v_i),v_check), ' CHECK (', v_name, '=1) ENFORCED');
         END IF;
 
         IF p_mode IN ('probe','install') THEN
@@ -131,16 +175,18 @@ BEGIN
             DEALLOCATE PREPARE fb300_guard_stmt;
             SET @fb_guard_sql = NULL;
         ELSEIF p_mode = 'verify' THEN
-            IF v57 THEN
-                SELECT COUNT(*) INTO v_match FROM information_schema.columns
-                 WHERE table_schema = DATABASE() AND BINARY table_name = BINARY v_table
-                   AND BINARY column_name = BINARY v_name AND data_type = 'tinyint'
-                   AND extra = 'STORED GENERATED' AND is_nullable = 'YES' AND column_default IS NULL
-                   AND ordinal_position = ELT(v_i,22,13,14)
-                   AND BINARY LOWER(REPLACE(REPLACE(generation_expression,'`',''),' ','')) = BINARY v_expr;
-            ELSE
+            SELECT COUNT(*) INTO v_match FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND BINARY table_name = BINARY v_table
+               AND BINARY column_name = BINARY v_name AND data_type = 'tinyint'
+               AND extra = 'STORED GENERATED' AND is_nullable = 'YES' AND column_default IS NULL
+               AND ordinal_position = ELT(v_i,22,13,14)
+               AND BINARY LOWER(REPLACE(REPLACE(generation_expression,'`',''),' ','')) = BINARY v_expr;
+            IF NOT (v_match <=> 1) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: generated guard definition or position mismatch';
+            END IF;
+            IF NOT v57 THEN
                 -- 5.7 无 ENFORCED 或 CHECK_CONSTRAINTS。仅 8.0 在运行时解析这段元数据查询。
-                SET @fb_guard_table = v_table, @fb_guard_name = v_name, @fb_guard_expr = v_expr, @fb_matches = NULL;
+                SET @fb_guard_table = v_table, @fb_guard_name = v_check, @fb_guard_expr = CONCAT(v_name,'=1'), @fb_matches = NULL;
                 SET @fb_guard_sql = CONCAT(
                     'SELECT COUNT(*) INTO @fb_matches ',
                     'FROM information_schema.table_constraints t ',
@@ -156,9 +202,9 @@ BEGIN
                 DEALLOCATE PREPARE fb300_guard_stmt;
                 SET v_match = @fb_matches;
                 SET @fb_guard_sql = NULL, @fb_guard_table = NULL, @fb_guard_name = NULL, @fb_guard_expr = NULL, @fb_matches = NULL;
-            END IF;
-            IF NOT (v_match <=> 1) THEN
-                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: guard definition, position or enforcement mismatch';
+                IF NOT (v_match <=> 1) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: guard definition, position or enforcement mismatch';
+                END IF;
             END IF;
         END IF;
         SET v_i = v_i + 1;
@@ -194,13 +240,14 @@ BEGIN
     END IF;
 END$$
 
--- 本连接须预先设置 group_concat_max_len 至少 16384，供结构比对使用。
+-- 本文件临时提高结构比对所需的 group_concat_max_len，在完成或异常退出时恢复。
 
 -- 精确来源检查。分支位依次为标签、完成、外置。0 表示否，1 表示是。
 -- 列按物理序号连接，索引按二进制名称和位置连接，分隔符分别为 | 和分号。
 -- 归一 utf8mb3 别名、整数展示宽度和默认时间表达式。保留 tinyint(1)、ZEROFILL 和自增属性。
 -- 每一项都来自已核的开源定义，不含记录值。全量 SHOW CREATE、行格式和检查表达式仍须独立复核。
 CREATE PROCEDURE fb300_check_shape(IN p_tag BOOLEAN, IN p_done BOOLEAN, IN p_external BOOLEAN)
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v_branch CHAR(3) CHARACTER SET ascii COLLATE ascii_bin;
@@ -292,14 +339,24 @@ BEGIN
     ('sys_user_post', 'utf8mb4_general_ci', 'baf04770e5e331f198535ed34eac0e71f20dc9ca629f46b500d3879f2b701a37', 'b1af7d3bad49deb52526d215569cfe9eb4a63c0addc64311e70435f3319da1d9', '000,001,010,011,100,101,110,111'),
     ('sys_user_role', 'utf8mb4_general_ci', 'f381c3b3c5769a4b8bd72dd02707e2ca68a4d3956feee6ff2625b7fbf682a3a5', '8f570e00230d2337d03dbadd5a87771716eae61268d91251c4f5607db3dca1ab', '000,001,010,011,100,101,110,111');
 
-    -- 基准为 8.0 强制约束。5.7 完成态仅在业务列末追加保护列，纳入列序和附加属性核对。
-    IF VERSION() LIKE '5.7.%' AND p_done THEN
+    -- 两版在业务列末追加同名同序的保护列，表达式和强制约束由 fb300_guards 逐一核对。
+    IF p_done THEN
         UPDATE fb_shape SET col_sha = '68a8a2f7f0ec56fc45ab3059ff1da239fe26c9f8d91e9f32ae13d351ecb55823'
          WHERE tbl = 'sys_user' AND FIND_IN_SET(v_branch, branches);
         IF p_external THEN
             UPDATE fb_shape SET col_sha = '88df16ee99299162843815d200b7397b0b3e919630946a34a6e361f67b443075'
              WHERE tbl = 'iot_sip_online_outbox' AND FIND_IN_SET(v_branch, branches);
         END IF;
+    END IF;
+
+    -- 完成态有无 AI 分别核对。部分建表或多出未知表时，表集及完整指纹必须拒绝。
+    IF p_done AND EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()
+                            AND table_name IN ('ai_provider','ai_model','ai_chat_session','ai_chat_message')) THEN
+        INSERT INTO fb_shape (tbl, coll, col_sha, idx_sha, branches) VALUES
+        ('ai_provider', 'utf8mb4_general_ci', '825aa30fb4926c5c307275c9bc0ef14f74410239db0abcaa75537f96f22e3c28', 'c24623455ff462dd3d60f765a3af3e68d214aae27498980eccc66df3ef006051', '010,011,110,111'),
+        ('ai_model', 'utf8mb4_general_ci', '97cedc8500af24cd46a594c8547419de07bfb6f177b7430e9cb3dc86e5848e5e', '5880e906bc02f91f1d9d4d12e8a658b001efb0e50e7a7fcbef1a047b730d8fe4', '010,011,110,111'),
+        ('ai_chat_session', 'utf8mb4_general_ci', '241b22c4a0ceda26d37dde3dcb79ef54de00d8edbdc3fac7ce5e96463b201376', '9494c2f2f43231298ae49cbf8e2b11fe9882f69ad2bd423593853b6e28ed14cd', '010,011,110,111'),
+        ('ai_chat_message', 'utf8mb4_general_ci', '9348b0677e15d53c911c9c5318e45ba03daa637c6d7949063f7c4a93b3b41cd9', '80a64ac018630521801f81c633e7986bab0e000549b03ba2300fc17df47e3a19', '010,011,110,111');
     END IF;
 
     -- T01 按实际默认定义识别来源。默认 1 不能作为任何通道的归属证据。
@@ -309,11 +366,11 @@ BEGIN
            AND column_name = 'tenant_id' AND data_type = 'bigint' AND is_nullable = 'NO'
            AND ((p_tag AND column_default = '1') OR (NOT p_tag AND column_default IS NULL))
     ) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'T01: tenant default does not match declared source';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'T01: tenant default does not match expected source';
     END IF;
     IF (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE())
          <> (SELECT COUNT(*) FROM fb_shape WHERE FIND_IN_SET(v_branch, branches)) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: table set does not match origin and completion ledger';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected table set for 2.1 source or partial migration';
     END IF;
     IF EXISTS (
         SELECT 1 FROM fb_shape s
@@ -397,28 +454,207 @@ BEGIN
     CALL fb300_guards('verify', p_done, v_ext);
 END$$
 
+-- D10 由调用方控制 DDL 和目录事务。只使用自增主键，不沿用商业版 ID 或增加授权。
+CREATE PROCEDURE fb300_ai(IN p_mode VARCHAR(12))
+COMMENT 'FastBee 3.0.0 migration helper'
+SQL SECURITY INVOKER
+ai: BEGIN
+    DECLARE v_seq INT DEFAULT 1;
+    DECLARE v_parent INT;
+    DECLARE v_parent_id BIGINT;
+    DECLARE v_id BIGINT;
+    DECLARE v_matches INT;
+    IF NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID()) OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
+       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: invalid AI migration session';
+    END IF;
+    IF p_mode = 'create' THEN
+        CREATE TABLE ai_provider (
+            provider_id bigint NOT NULL AUTO_INCREMENT,
+            code varchar(64) NOT NULL,
+            name varchar(100) NOT NULL,
+            adapter varchar(20) NOT NULL,
+            endpoint varchar(512) NOT NULL,
+            credential varchar(2048) NOT NULL,
+            enabled tinyint NOT NULL,
+            created_by bigint NOT NULL,
+            created_at datetime(3) NOT NULL,
+            updated_by bigint NOT NULL,
+            updated_at datetime(3) NOT NULL,
+            PRIMARY KEY (provider_id),
+            UNIQUE KEY uk_provider_code (code)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_model (
+            model_id bigint NOT NULL AUTO_INCREMENT,
+            provider_id bigint NOT NULL,
+            code varchar(128) NOT NULL,
+            name varchar(100) NOT NULL,
+            model_type varchar(12) NOT NULL DEFAULT 'CHAT',
+            context_length int NOT NULL,
+            max_tokens int NOT NULL,
+            temperature decimal(4,3) NOT NULL,
+            top_p decimal(4,3) NOT NULL,
+            enabled tinyint NOT NULL,
+            default_slot tinyint NULL COMMENT '仅默认模型为 1，其余为 NULL',
+            created_by bigint NOT NULL,
+            created_at datetime(3) NOT NULL,
+            updated_by bigint NOT NULL,
+            updated_at datetime(3) NOT NULL,
+            PRIMARY KEY (model_id),
+            UNIQUE KEY uk_provider_model (provider_id, code),
+            UNIQUE KEY uk_default_chat (default_slot)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_chat_session (
+            session_id char(36) NOT NULL,
+            user_id bigint NOT NULL,
+            title varchar(100) NOT NULL,
+            status varchar(16) NOT NULL,
+            turn_no int NOT NULL,
+            created_at datetime(3) NOT NULL,
+            last_message_at datetime(3) NOT NULL,
+            PRIMARY KEY (session_id),
+            KEY idx_session_user_time (user_id, last_message_at, session_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_chat_message (
+            message_id bigint NOT NULL AUTO_INCREMENT,
+            session_id char(36) NOT NULL,
+            user_id bigint NOT NULL,
+            turn_no int NOT NULL,
+            request_id char(36) NOT NULL,
+            role varchar(12) NOT NULL,
+            content mediumtext NOT NULL,
+            provider_code varchar(64) NOT NULL,
+            model_code varchar(128) NOT NULL,
+            status varchar(16) NOT NULL,
+            error_code varchar(48) NULL,
+            elapsed_ms bigint NULL,
+            input_tokens int NULL,
+            output_tokens int NULL,
+            created_at datetime(3) NOT NULL,
+            PRIMARY KEY (message_id),
+            UNIQUE KEY uk_user_request_role (user_id, request_id, role),
+            UNIQUE KEY uk_session_turn_role (session_id, turn_no, role),
+            KEY idx_session_message (session_id, message_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        LEAVE ai;
+    END IF;
+
+    CREATE TEMPORARY TABLE fb_ai_menu (
+        seq INT PRIMARY KEY, parent_seq INT NOT NULL, kind CHAR(1), route_path VARCHAR(64),
+        component VARCHAR(128), perm VARCHAR(100), zh VARCHAR(50), en VARCHAR(100), icon VARCHAR(64),
+        actual_id BIGINT NULL UNIQUE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+    INSERT INTO fb_ai_menu (seq, parent_seq, kind, route_path, component, perm, zh, en, icon) VALUES
+    (1, 0, 'M', 'ai', NULL, '', '智能助手', 'AI', 'chat'),
+    (2, 1, 'C', 'chat', 'ai/chat/index', 'ai:chat:add', '物联网助手', 'IoT assistant', 'message'),
+    (3, 1, 'C', 'chatRecord', 'ai/chatRecord/index', 'ai:chatRecord:list', '运行记录', 'Run history', 'list'),
+    (4, 1, 'C', 'modelService', 'ai/modelService/index', 'ai:model:list', '模型管理', 'Model management', 'system'),
+    (5, 3, 'F', '#', '', 'ai:chatRecord:query', '运行记录详情', 'View conversation', '#'),
+    (6, 3, 'F', '#', '', 'ai:chatRecord:remove', '删除运行记录', 'Delete conversation', '#'),
+    (7, 4, 'F', '#', '', 'ai:provider:list', '厂商列表', 'List providers', '#'),
+    (8, 4, 'F', '#', '', 'ai:provider:query', '查询厂商', 'View provider', '#'),
+    (9, 4, 'F', '#', '', 'ai:provider:add', '新增厂商', 'Add provider', '#'),
+    (10, 4, 'F', '#', '', 'ai:provider:edit', '编辑厂商', 'Edit provider', '#'),
+    (11, 4, 'F', '#', '', 'ai:provider:remove', '删除厂商', 'Delete provider', '#'),
+    (12, 4, 'F', '#', '', 'ai:model:query', '查询模型', 'View model', '#'),
+    (13, 4, 'F', '#', '', 'ai:model:add', '新增模型', 'Add model', '#'),
+    (14, 4, 'F', '#', '', 'ai:model:edit', '编辑模型', 'Edit model', '#'),
+    (15, 4, 'F', '#', '', 'ai:model:remove', '删除模型', 'Delete model', '#');
+
+    -- 用户和角色权限均按逗号拆分。逐项检查保留的 ai: 前缀，避免旧角色因新增接口意外获权。
+    -- 2.1 存在指向历史空缺 ID 的角色关联。保留原记录，仅拦截可能被自增分配的 ID。
+    -- 写入后仍逐个检查 LAST_INSERT_ID()，防止新菜单激活旧授权。
+    IF p_mode IN ('preflight','seed') AND (EXISTS (
+        SELECT 1 FROM sys_menu m WHERE LOWER(TRIM(m.component)) LIKE 'ai/%'
+            OR LOWER(m.perms) REGEXP '(^|,)[[:space:][:cntrl:]]*ai:' OR (m.parent_id = 0 AND LOWER(TRIM(m.path)) = 'ai')
+            OR EXISTS (SELECT 1 FROM fb_ai_menu s WHERE TRIM(m.menu_name) = s.zh)
+    ) OR EXISTS (
+        SELECT 1 FROM sys_role_menu r
+         WHERE r.menu_id > (SELECT COALESCE(MAX(menu_id), 0) FROM sys_menu)
+    )) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: conflicting AI menu or orphaned role assignment';
+    END IF;
+    IF p_mode = 'preflight' THEN
+        DROP TEMPORARY TABLE fb_ai_menu;
+        LEAVE ai;
+    END IF;
+
+    WHILE v_seq <= 15 DO
+        SELECT parent_seq INTO v_parent FROM fb_ai_menu WHERE seq = v_seq;
+        SET v_parent_id = 0;
+        IF v_parent > 0 THEN
+            SELECT actual_id INTO v_parent_id FROM fb_ai_menu WHERE seq = v_parent;
+        END IF;
+        IF p_mode = 'seed' THEN
+            INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, is_frame, is_cache,
+                                  menu_type, visible, status, perms, icon)
+            SELECT zh, v_parent_id, seq, route_path, component, '1', '1', kind, '0', '0', perm, icon
+              FROM fb_ai_menu WHERE seq = v_seq;
+            SET v_id = LAST_INSERT_ID();
+            IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_id) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: existing role assignment uses new menu id';
+            END IF;
+            INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+            SELECT v_id, zh, en FROM fb_ai_menu WHERE seq = v_seq;
+        END IF;
+        SELECT COUNT(*), MAX(m.menu_id) INTO v_matches, v_id
+          FROM fb_ai_menu s JOIN sys_menu m ON m.parent_id = v_parent_id AND BINARY m.menu_type = BINARY s.kind
+           AND BINARY m.path = BINARY s.route_path AND (BINARY m.component <=> BINARY s.component)
+           AND BINARY m.perms = BINARY s.perm AND BINARY m.menu_name = BINARY s.zh
+           AND m.is_frame = '1' AND COALESCE(m.`query`, '') = ''
+          JOIN sys_menu_translate t ON t.id = m.menu_id AND BINARY t.zh_cn = BINARY s.zh AND BINARY t.en_us = BINARY s.en
+         WHERE s.seq = v_seq;
+        IF v_matches <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: missing, duplicate or mismatched AI menu or translation';
+        END IF;
+        UPDATE fb_ai_menu SET actual_id = v_id WHERE seq = v_seq;
+        SET v_seq = v_seq + 1;
+    END WHILE;
+    IF EXISTS (SELECT 1 FROM sys_menu m LEFT JOIN fb_ai_menu s ON s.actual_id = m.menu_id
+               WHERE s.seq IS NULL AND (LOWER(TRIM(m.component)) LIKE 'ai/%' OR LOWER(m.perms) REGEXP '(^|,)[[:space:][:cntrl:]]*ai:'
+                     OR (m.parent_id = 0 AND LOWER(TRIM(m.path)) = 'ai'))) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: unexpected AI menu or permission';
+    END IF;
+    DROP TEMPORARY TABLE fb_ai_menu;
+END$$
+
 CREATE PROCEDURE fb300_upgrade()
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v_external BOOLEAN;
     DECLARE v_tag BOOLEAN;
     DECLARE v_done BOOLEAN;
+    DECLARE v_has_ai BOOLEAN;
+    DECLARE v_fresh BOOLEAN;
+    DECLARE v_protection_columns INT;
     DECLARE v_delta BIGINT;
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
+        SET SESSION group_concat_max_len = CAST(@fb300_old_length AS UNSIGNED);
+        SET @fb300_released = RELEASE_LOCK(@fb300_lock);
         RESIGNAL;
     END;
 
-    IF DATABASE() IS NULL OR NOT (BINARY DATABASE() <=> BINARY @fb_schema)
-       OR LOWER(DATABASE()) IN ('mysql','sys','information_schema','performance_schema')
-       OR NOT (BINARY @fb_review <=> 'EXCLUSIVE_BACKUP_VERIFIED')
-       OR COALESCE(BINARY @fb_store, '') NOT IN ('mysql','taos','iotdb','influx')
-       OR @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
-       OR @@character_set_client <> 'utf8mb4' OR @@character_set_connection <> 'utf8mb4'
+    IF @fb300_stop IS NOT NULL OR DATABASE() IS NULL OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
+       OR NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID())
+       OR LOWER(DATABASE()) IN ('mysql','sys','information_schema','performance_schema') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: target database or session changed';
+    END IF;
+    IF COALESCE(BINARY @fb_store, '') NOT IN ('mysql','taos','iotdb','influx') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unknown storage, expected mysql, taos, iotdb or influx';
+    END IF;
+    IF @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: enable autocommit, foreign_key_checks and unique_checks';
+    END IF;
+    IF @@character_set_client <> 'utf8mb4' OR @@character_set_connection <> 'utf8mb4'
        OR NOT (FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode) OR FIND_IN_SET('STRICT_TRANS_TABLES', @@sql_mode))
        OR FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@sql_mode) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: verify MySQL, schema, session, storage and backup';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: require utf8mb4, strict mode and backslash escapes';
     END IF;
     CALL fb300_server();
     SET v_external = BINARY @fb_store <> 'mysql';
@@ -430,19 +666,49 @@ BEGIN
        OR EXISTS (SELECT 1 FROM information_schema.views WHERE table_schema = DATABASE()) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected triggers, events or views';
     END IF;
-    IF COALESCE(BINARY @fb_origin, '') NOT IN ('tag63','maint70')
-       OR COALESCE(BINARY @fb_stage, '') NOT IN ('base','complete')
-       OR NOT (BINARY @fb_dependencies <=> 'VERIFIED')
-       OR @@group_concat_max_len < 16384
+    IF @@group_concat_max_len < 16384
        OR EXISTS (SELECT 1 FROM information_schema.routines WHERE routine_schema = DATABASE()
-            AND routine_name NOT IN ('fb300_upgrade','fb300_check_shape','fb300_server','fb300_guards')) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: origin, completion ledger, session or dependencies unverified';
+            AND routine_name NOT IN ('fb300_upgrade','fb300_ai','fb300_check_shape','fb300_server','fb300_guards')) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: invalid session limit or unexpected routine';
     END IF;
-
-    SET v_tag = BINARY @fb_origin = 'tag63';
-    SET v_done = BINARY @fb_stage = 'complete';
+    -- T01 的列默认值在两条升级路径中均保留，只用于选取候选结构。
+    -- 后面的全表指纹、外键、数据及译文检查必须通过，不能仅凭版本号、表数或标志列执行增量。
+    SELECT MAX(CASE WHEN column_default = '1' THEN TRUE WHEN column_default IS NULL THEN FALSE ELSE NULL END)
+      INTO v_tag FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'sip_device_channel'
+       AND column_name = 'tenant_id' AND data_type = 'bigint' AND is_nullable = 'NO';
+    SELECT COUNT(*) INTO v_protection_columns FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'sys_user'
+       AND column_name IN ('bootstrap_phase','bootstrap_revision','fb_bootstrap_valid');
+    IF v_tag IS NULL OR v_protection_columns NOT IN (0,3) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unknown 2.1 source or partial migration, inspect the original backup';
+    END IF;
+    SET v_done = (v_protection_columns = 3);
+    IF (@fb_origin IS NOT NULL AND BINARY @fb_origin <> IF(v_tag, 'tag63', 'maint70'))
+       OR (@fb_stage IS NOT NULL AND BINARY @fb_stage <> IF(v_done, 'complete', 'base')) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: explicit source or stage conflicts with actual schema';
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.key_column_usage
+                WHERE referenced_table_schema = DATABASE() AND table_schema <> DATABASE()) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: external schema depends on this database';
+    END IF;
     CALL fb300_check_shape(v_tag, v_done, v_external);
     CALL fb300_guards('probe', TRUE, v_external);
+
+    -- 只有完整旧库允许执行补齐。四表、列、索引、菜单和译文必须共同成立。
+    SET v_has_ai = EXISTS (SELECT 1 FROM information_schema.tables
+                           WHERE table_schema = DATABASE() AND table_name = 'ai_chat_session');
+    CALL fb300_ai(IF(v_has_ai, 'verify', 'preflight'));
+    -- 旧新装只含两个内置开关。再按业务键和实际父链验证全套 23 类、83 值、18 菜单和译文。
+    SET v_fresh = v_done AND NOT v_tag
+        AND EXISTS (SELECT 1 FROM sys_config WHERE BINARY config_key = 'sys.account.captchaEnabled'
+                    AND BINARY config_name = '账号自助-验证码开关' AND config_type = 'Y')
+        AND EXISTS (SELECT 1 FROM sys_config WHERE BINARY config_key = 'sys.account.registerUser'
+                    AND BINARY config_name = '账号自助-是否开启用户注册功能' AND config_type = 'Y')
+        AND EXISTS (SELECT 1 FROM sys_menu WHERE menu_id <> 100 AND perms = 'system:user:list'
+                    AND component = 'system/user/index')
+        AND NOT EXISTS (SELECT 1 FROM sys_config WHERE LOWER(TRIM(config_key)) IN
+                        ('sys.index.skinname','sys.index.sidetheme','sys.user.initpassword'));
 
     -- 已完成库的阶段记录和外置目标须与核准部署一致。I 可能已送达，停在人工对账。
     IF v_done THEN
@@ -472,6 +738,7 @@ BEGIN
             UNION ALL SELECT 'sys.index.skinName' UNION ALL SELECT 'sys.index.sideTheme'
             UNION ALL SELECT 'sys.user.initPassword'
         ) s LEFT JOIN sys_config c ON BINARY LOWER(TRIM(c.config_key)) = BINARY LOWER(s.k)
+        WHERE NOT v_fresh OR s.k IN ('sys.account.captchaEnabled','sys.account.registerUser')
         GROUP BY s.k HAVING COUNT(c.config_id) <> 1 OR SUM(BINARY c.config_key = BINARY s.k) <> 1
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: missing, renamed or duplicate configuration';
@@ -969,6 +1236,22 @@ BEGIN
     ('3038', '0', '3033', 'F', '#', '', 'iot:event:export', NULL, '事件日志导出', '0', 'Event log export'),
     ('103', '0', '1', 'C', 'dept', 'system/dept/index', 'system:dept:list', '', '部门管理', '0', NULL);
 
+    -- 新装菜单的主键由本库产生，先解析参考父节点，再核实每个子节点的实际父链。
+    IF v_fresh THEN
+        CREATE TEMPORARY TABLE fb_fresh_menu (ref_id BIGINT PRIMARY KEY, actual_id BIGINT NOT NULL UNIQUE);
+        INSERT INTO fb_fresh_menu (ref_id, actual_id)
+        SELECT s.ref_id, p.menu_id FROM fb_ref_3 s JOIN sys_menu p
+          ON p.menu_type = s.menu_type AND p.path = s.path AND p.component <=> s.component
+             AND p.perms = s.perms AND p.menu_name = s.menu_name
+         WHERE s.required_item = 1;
+        IF ROW_COUNT() <> 18 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: incomplete 3.0.0 installation catalog';
+        END IF;
+        UPDATE fb_ref_3 s JOIN fb_fresh_menu p ON s.parent_id = p.ref_id
+           SET s.parent_id = p.actual_id WHERE s.required_item = 1;
+        DROP TEMPORARY TABLE fb_fresh_menu;
+    END IF;
+
     IF EXISTS (
         SELECT 1 FROM fb_ref_3 s
         LEFT JOIN sys_menu p ON p.`parent_id` <=> s.`parent_id` AND p.`menu_type` <=> s.`menu_type` AND p.`path` <=> s.`path` AND p.`component` <=> s.`component` AND p.`perms` <=> s.`perms` AND p.`query` <=> s.`query`
@@ -990,7 +1273,7 @@ BEGIN
                AND (BINARY p.`query` <=> BINARY s.`query`)
                AND (BINARY p.`menu_name` <=> BINARY s.`menu_name`)
                AND (BINARY p.`status` <=> BINARY s.`status`))
-               OR (v_tag AND old_key.menu_id IS NOT NULL AND old_key.menu_id <> p.menu_id) OR p.menu_id <> s.ref_id)
+               OR (v_tag AND old_key.menu_id IS NOT NULL AND old_key.menu_id <> p.menu_id) OR (NOT v_fresh AND p.menu_id <> s.ref_id))
     ) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: ambiguous key, source, status, ancestor or reused id';
     END IF;
@@ -1371,9 +1654,13 @@ CREATE TABLE `iot_sip_online_outbox` (
         END IF;
     END IF;
 
+    IF NOT v_has_ai THEN
+        CALL fb300_ai('create');
+        CALL fb300_check_shape(v_tag, TRUE, v_external);
+        START TRANSACTION;
+    END IF;
     IF v_tag AND NOT v_done THEN
         -- L01 / L02 只有完整标签新建的目录可写，目标表必须仍为空。
-        START TRANSACTION;
         IF EXISTS (SELECT 1 FROM app_language) OR EXISTS (SELECT 1 FROM sys_dict_type_translate)
            OR EXISTS (SELECT 1 FROM sys_dict_data_translate) OR EXISTS (SELECT 1 FROM sys_menu_translate) THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected catalog rows after DDL';
@@ -1446,6 +1733,9 @@ CREATE TABLE `iot_sip_online_outbox` (
         ) THEN
             SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'S03: missing, orphaned or conflicting translation';
         END IF;
+    END IF;
+    IF NOT v_has_ai THEN
+        CALL fb300_ai('seed');
         COMMIT;
     END IF;
 
@@ -1453,15 +1743,21 @@ CREATE TABLE `iot_sip_online_outbox` (
     DROP TEMPORARY TABLE fb_map_2;
     DROP TEMPORARY TABLE fb_map_3;
 
-    SELECT 'FIRST_CHANGE_HOLD' AS bootstrap_gate, 'SCHEDULE_REVIEW_REQUIRED' AS schedule_gate,
+    SELECT IF(v_fresh, 'install70', IF(v_tag, 'tag63', 'maint70')) AS detected_source,
+           'FIRST_CHANGE_HOLD' AS bootstrap_gate, 'SCHEDULE_REVIEW_REQUIRED' AS schedule_gate,
            IF(v_external, 'DELIVERY_FROZEN_NO_RETRY', 'MYSQL') AS event_gate,
            IF(v_tag, 'T01_HOLD_DEFAULT_RETAINED', 'NO_TENANT_DEFAULT') AS tenant_gate,
-           IF(v_done, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;
+           IF(v_done AND v_has_ai, 'CHECK_ONLY', 'RECONCILE_WITH_BACKUP') AS verification;
 END$$
 DELIMITER ;
 
+SET SESSION sql_mode = @fb300_old_mode;
 CALL fb300_upgrade();
 DROP PROCEDURE fb300_upgrade;
+DROP PROCEDURE fb300_ai;
 DROP PROCEDURE fb300_check_shape;
 DROP PROCEDURE fb300_guards;
 DROP PROCEDURE fb300_server;
+SET SESSION group_concat_max_len = CAST(@fb300_old_length AS UNSIGNED);
+SET @fb300_released = RELEASE_LOCK(@fb300_lock);
+SET @fb300_database = NULL, @fb300_lock = NULL, @fb300_acquired = NULL, @fb300_old_length = NULL, @fb300_old_mode = NULL;

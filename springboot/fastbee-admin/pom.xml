@@ -58,6 +58,10 @@
             <groupId>com.fastbee</groupId>
             <artifactId>fastbee-open-api</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.fastbee</groupId>
+            <artifactId>fastbee-ai</artifactId>
+        </dependency>
         <!--服务集成启动模块-->
         <dependency>
             <groupId>com.fastbee</groupId>

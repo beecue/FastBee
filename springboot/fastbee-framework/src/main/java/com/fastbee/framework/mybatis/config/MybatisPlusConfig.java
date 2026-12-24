@@ -6,13 +6,17 @@ import com.baomidou.mybatisplus.core.incrementer.IdentifierGenerator;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.plugins.inner.PaginationInnerInterceptor;
 import com.fastbee.framework.config.SqlFilterArgumentResolver;
+import com.github.pagehelper.PageInterceptor;
 import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
+import java.util.Properties;
 
 /**
  * @author admin
@@ -34,6 +38,16 @@ public class MybatisPlusConfig implements WebMvcConfigurer {
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
         interceptor.addInnerInterceptor(paginationInnerInterceptor());
+        return interceptor;
+    }
+
+    // 保留旧接口使用的 PageHelper 分页参数，由 MyBatis-Plus 统一注册拦截器。
+    @Bean
+    public PageInterceptor pageInterceptor(Environment environment) {
+        Properties properties = Binder.get(environment).bind("pagehelper", Properties.class)
+                .orElseGet(Properties::new);
+        PageInterceptor interceptor = new PageInterceptor();
+        interceptor.setProperties(properties);
         return interceptor;
     }
 

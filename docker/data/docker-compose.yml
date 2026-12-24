@@ -1,4 +1,4 @@
-version: '2'
+version: '2.4'
 
 networks:
   network:
@@ -9,9 +9,25 @@ networks:
 
 services:
   mysql:
-    # 新空卷按 5.7.35 或 8.0.16 分别核准。初始化目录须为空，使用独占连接提供脚本变量。
-    image: "mysql:${FASTBEE_MYSQL_VERSION:?Set the approved MySQL patch version}"
+    # 新卷只挂载唯一的 3.0.0 新装文件。存量卷保留原 MySQL 补丁，升级须显式执行。
+    image: "mysql:${FASTBEE_MYSQL_VERSION:-8.0.16}"
     container_name: mysql
+    # 首次安装才使用默认补丁。禁止把新的 8.0 镜像直接交给已有的 5.7 数据目录，反向也一样。
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        datadir=/var/lib/mysql
+        if [ -d "$$datadir/mysql" ]; then
+          incompatible() { echo 'MySQL 版本与现有数据目录不一致，请使用原镜像及备份' >&2; exit 1; }
+          case "$$(mysqld --version)" in
+            *"Ver 5.7."*) test -f "$$datadir/mysql/user.frm" && test ! -f "$$datadir/mysql.ibd" || incompatible ;;
+            *"Ver 8.0."*) test -f "$$datadir/mysql.ibd" && test ! -f "$$datadir/mysql/user.frm" || incompatible ;;
+            *) echo '不支持该 MySQL 镜像' >&2; exit 1 ;;
+          esac
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - fastbee-mysql
     ports:
       - 3306:3306
     privileged: true
@@ -21,16 +37,46 @@ services:
     volumes:
       - /var/data/mysql/mysql:/var/lib/mysql
       - /var/data/mysql/mysql.cnf:/etc/mysql/conf.d/mysql.cnf
-      - /var/data/mysql/initdb:/docker-entrypoint-initdb.d
+      - ./mysql/initdb/fastbee.sql:/docker-entrypoint-initdb.d/10-fastbee.sql:ro
     environment:
       MYSQL_DATABASE: fastbee
-      MYSQL_ROOT_PASSWORD: iot@admin123
+      MYSQL_ROOT_PASSWORD: &mysql-password iot@admin123
+    # 使用 TCP 排除初始化阶段的临时 mysqld。失败重启后也必须核对业务结构及种子。
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysql --no-defaults --protocol=TCP
+          -h127.0.0.1 -uroot --connect-timeout=3 --batch --skip-column-names "$${MYSQL_DATABASE}"
+          -e "SELECT 'ready' WHERE
+          (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+          AND table_name='sys_user' AND column_name IN ('bootstrap_phase','bootstrap_revision','fb_bootstrap_valid'))=3
+          AND NOT EXISTS (SELECT 1 FROM information_schema.routines WHERE routine_schema=DATABASE()
+          AND routine_name IN ('fb300_server','fb300_guards','fb300_ai','fb300_check_shape','fb300_install_empty','fb300_upgrade'))
+          AND (SELECT COUNT(DISTINCT config_key) FROM sys_config
+          WHERE config_key IN ('sys.account.captchaEnabled','sys.account.registerUser'))=2
+          AND (SELECT COUNT(DISTINCT language) FROM app_language WHERE language IN ('zh-CN','en-US'))=2
+          AND (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+          AND table_name IN ('ai_provider','ai_model','ai_chat_session','ai_chat_message') AND engine='InnoDB')=4
+          AND (SELECT COUNT(*) FROM sys_menu_translate)>=33
+          AND (SELECT COUNT(*)=14 AND COUNT(DISTINCT CASE WHEN t.id IS NOT NULL AND BINARY m.perms IN
+          ('ai:chat:add','ai:chatRecord:list','ai:chatRecord:query','ai:chatRecord:remove',
+          'ai:provider:list','ai:provider:query','ai:provider:add','ai:provider:edit','ai:provider:remove',
+          'ai:model:list','ai:model:query','ai:model:add','ai:model:edit','ai:model:remove')
+          THEN BINARY m.perms END)=14 FROM sys_menu m LEFT JOIN sys_menu_translate t ON m.menu_id=t.id
+          WHERE LOWER(m.perms) REGEXP '(^|,)[[:space:][:cntrl:]]*ai:')
+          AND (SELECT COUNT(*) FROM sys_dict_type_translate)>=23
+          AND (SELECT COUNT(*) FROM sys_dict_data_translate)>=83" | grep -qx ready
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 36
     command:
       [
         'mysqld',
-        '--character-set-server=utf8',
-        '--collation-server=utf8_unicode_ci',
-        '--default-time-zone=+8:00',
+        '--character-set-server=utf8mb4',
+        '--collation-server=utf8mb4_general_ci',
+        '--default-time-zone=+08:00',
         '--lower-case-table-names=1'
       ]
 
@@ -46,10 +92,10 @@ services:
     volumes:
       - /var/data/redis:/usr/local/etc/redis
       - /var/data/redis/data:/data
-    command: [ '-- requirepass iot@admin123', '-- appendonly yes' ]
+    command: ['redis-server', '--requirepass', &redis-password 'iot@admin123', '--appendonly', 'yes']
 
   java:
-    image: ${FASTBEE_JAVA21_IMAGE:?set reviewed Java 21 image by digest}
+    image: "${FASTBEE_JAVA21_IMAGE:-eclipse-temurin:21-jre-jammy@sha256:c49679030e6d840bd2ec87f6f0fe4bef44f788db4b80128c2b09f71563aa1a7f}"
     container_name: java
     ports:
       - 8080:8080
@@ -61,10 +107,12 @@ services:
       network:
         ipv4_address: 177.7.0.12
     depends_on:
-      - redis
-      - mysql
-      - zlmedia
-#      - tdengine
+      redis:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      zlmedia:
+        condition: service_started
     volumes:
       - /var/data/java/fastbee-admin.jar:/server.jar
       - /var/data/java/uploadPath:/uploadPath
@@ -72,6 +120,14 @@ services:
       - /etc/localtime:/etc/localtime
     environment:
       TZ: Asia/Shanghai
+      SPRING_PROFILES_ACTIVE: prod
+      FASTBEE_AI_MASTER_KEY: "${FASTBEE_AI_MASTER_KEY:-}"
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_URL: "jdbc:mysql://mysql:3306/fastbee?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8"
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_USERNAME: root
+      SPRING_DATASOURCE_DYNAMIC_DATASOURCE_MASTER_PASSWORD: *mysql-password
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: *redis-password
+      FASTBEE_PROFILE: /uploadPath
     entrypoint: java -jar /server.jar
 
   nginx:

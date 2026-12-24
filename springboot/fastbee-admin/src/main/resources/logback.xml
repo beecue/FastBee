@@ -115,6 +115,9 @@
 
     <!-- 系统模块日志级别控制  -->
     <logger name="com.fastbee" level="debug" />
+    <!-- AI 参数包含密钥和问答，禁止 SQL 参数与第三方原始载荷进入日志。 -->
+    <logger name="com.fastbee.ai.mapper" level="OFF" />
+    <logger name="io.agentscope" level="OFF" />
     <!-- Spring日志级别控制  -->
     <logger name="org.springframework" level="warn" />
 

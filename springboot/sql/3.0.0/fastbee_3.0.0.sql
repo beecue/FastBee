@@ -1,31 +1,97 @@
--- FastBee 3.0.0  空库专用，禁止导入已有库或重复初始化。
--- 本文件供独立审查，未获准联库。仅用支持 DELIMITER 且遇错即停的客户端，禁止 --force。
--- 使用全新独占连接和完整元数据可见性，选定专用业务库，使用 utf8mb4，禁用业务写入和调度。
--- 候选目标为官方 MySQL 5.7.35、8.0.16（8.0 系列最低版本）。实库验收前继续暂停。
--- 需完整元数据可见性、例程、临时表、ALTER 和所涉表的读写权限。确认 InnoDB 动态行格式和足够空间。
--- 5.7 使用额外的 STORED 生成列拒绝非法值，业务 INSERT 须显式列名。8.0 使用强制 CHECK。
--- 原版本若已执行或中断，先核对实际写入、已建对象及一致恢复点，禁止直接重跑或伪报完成。
--- 事先确认补丁、存储、字符集、排序规则、行格式、约束、SQL 模式、备份及配套恢复演练。
--- 在同一连接显式提供 @fb_schema（目标库全名）、@fb_review = 'EXCLUSIVE_BACKUP_VERIFIED'、
--- @fb_store（mysql、taos、iotdb 或 influx）。外置只建 X01，另须 @fb_outbox = 'SCHEMA_ONLY'。
--- 必须确认独占空卷、空库、单一初始化来源和已审策略。不得同时装载镜像内的旧样例。
--- @fb_captcha 和 @fb_registration 由部署方分别提供小写 true 或 false，无隐式策略。
--- 不建立组织、身份或角色，不发放授权。首次改密、协议和任务来源核准前禁止开放相关入口。
--- 本脚本需要例程和临时表权限。先检查同名例程不存在，建例程会隐式提交，不得夹带其他事务。
--- DDL 不可依靠 ROLLBACK 撤回。失败立即停、保留原错和各段状态、断开独占连接并核对落库差集。
--- 遗留例程先核归属，禁止直接覆盖或续跑。按配套恢复点恢复并复核原值和权限后另审。
--- 禁止由脚本成功推导可上线。外置投递冻结，未知结果不得重投，缺任务定义时暂停相关功能。
+-- FastBee 3.0.0 新装。选中专用空库，直接执行整个文件。已初始化库只核对，不重建。
+-- 默认 MySQL 存储、开启验证码、关闭注册。可在同一连接预设 @fb_captcha、@fb_registration 为 'true' 或 'false'。
+-- 不创建组织、用户、角色或授权。首次改密、缺失任务和外置投递仍受限。
+-- 仅用全新独占连接，客户端须支持 DELIMITER 且遇错即停。禁用“出错后继续”和 --force。
+-- 目标为官方 MySQL 5.7.35、8.0.16 及支持相同特性的 8.0 后续补丁。使用完整元数据可见性和 DDL 权限。
+-- 外置存储需显式选择 @fb_store = 'taos'、'iotdb' 或 'influx' 及 @fb_outbox = 'SCHEMA_ONLY'。
+-- DDL 隐式提交。中断后先核实首错与已提交对象，部分完成须按一致恢复点恢复，禁止跳过检查续跑。
 
+SET NAMES utf8mb4;
+SET @fb300_database = DATABASE(), @fb300_old_length = @@SESSION.group_concat_max_len;
+SET @fb_store = COALESCE(@fb_store, 'mysql');
+SET @fb_captcha = COALESCE(@fb_captcha, 'true'),
+    @fb_registration = COALESCE(@fb_registration, 'false');
+
+-- 两个入口共用同一库锁，避免并发替换辅助过程。前置检查先于任何持久 DDL。
+SET @fb300_lock = CONCAT('fastbee.300.', SHA1(LOWER(@fb300_database)));
+SET @fb300_acquired = GET_LOCK(@fb300_lock, 0);
+-- 只承认上一版新装遗留的三个完整过程。兼容客户端剥离整行注释，以及 5.7 元数据还原引号、换行等转义的表示。
+-- 同名但内容、所属账号、安全类型或库内状态不符时，保留原对象并停止。
+SET @fb300_legacy = (
+    SELECT COUNT(*) = 3 AND COUNT(CASE
+        WHEN routine_type = 'PROCEDURE' AND security_type = 'INVOKER'
+         AND BINARY definer = BINARY CURRENT_USER() AND COALESCE(routine_comment, '') = ''
+         AND CASE BINARY routine_name
+              WHEN 'fb300_server' THEN SHA2(REPLACE(routine_definition, CHAR(13), ''), 256) IN (
+                  '978cdd9a6977caf91ba3018fcdecfe21f5acb2b16b5c9fd7a0a58df78781537b')
+              WHEN 'fb300_guards' THEN SHA2(REPLACE(routine_definition, CHAR(13), ''), 256) IN (
+                  '0d6350f0d80658a5eb09e9c7c10371aa7b10b311652a10795d6e5b0a2094a1a2',
+                  'f2dab3f9ac599b01ccda41e91261f1d9bcad4e7ffc070cbc06dd5afad3816289',
+                  '825cc215181b0c5b0fdd7ff945526f2dbd32b11a9f6501974b26e8766e7b8285',
+                  '626c50770535eac5e09a36c48181b5510e8ca15cf55331324517d2bfa6331190')
+              WHEN 'fb300_install_empty' THEN SHA2(REPLACE(routine_definition, CHAR(13), ''), 256) IN (
+                  '4346ae5bf53a330eacf2fb6b0fc5cba776596afdc750993151475ee7314f2695',
+                  '252854b65fdfe3fcf9bb2eaed86174f35b916a967fd40bba2a12a93aeb94846a',
+                  '43acd29948825f719371b171981f112a4e8d66dbb88ddfc7027464286139d6e0',
+                  'd3841b133ebda2d7be8b75cf1db1d9bc15d09c3855a9c570f87aa37885c7ca9d')
+              ELSE FALSE END
+        THEN 1 END) = 3
+    FROM information_schema.routines WHERE routine_schema = DATABASE()
+) AND NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE())
+  AND NOT EXISTS (SELECT 1 FROM information_schema.events WHERE event_schema = DATABASE())
+  AND NOT EXISTS (SELECT 1 FROM information_schema.triggers WHERE trigger_schema = DATABASE());
+SET @fb300_stop = CASE
+    WHEN @fb300_database IS NULL OR LOWER(@fb300_database) IN ('mysql','sys','information_schema','performance_schema')
+        THEN 'STOP: select a FastBee database'
+    WHEN @fb_schema IS NOT NULL AND BINARY @fb_schema <> BINARY @fb300_database
+        THEN 'STOP: database does not match explicit target'
+    WHEN NOT (@fb300_acquired <=> 1) THEN 'STOP: concurrent FastBee installation or upgrade'
+    WHEN EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE())
+         AND (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()
+              AND table_name = 'sys_user' AND column_name IN ('bootstrap_phase','bootstrap_revision','fb_bootstrap_valid')) <> 3
+        THEN 'STOP: nonempty database, check backup or use the 2.1 upgrade'
+    WHEN @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
+        THEN 'STOP: enable autocommit, foreign_key_checks and unique_checks'
+    WHEN FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@sql_mode) OR FIND_IN_SET('PAD_CHAR_TO_FULL_LENGTH', @@sql_mode)
+        THEN 'STOP: unsupported session SQL mode'
+    WHEN NOT @fb300_legacy AND EXISTS (
+        SELECT 1 FROM information_schema.routines WHERE routine_schema = DATABASE()
+          AND NOT (routine_type = 'PROCEDURE' AND BINARY routine_name IN ('fb300_server','fb300_guards','fb300_ai','fb300_check_shape','fb300_install_empty')
+                   AND security_type = 'INVOKER' AND BINARY definer = BINARY CURRENT_USER()
+                   AND (BINARY routine_comment <=> 'FastBee 3.0.0 migration helper'))
+    ) THEN 'STOP: unknown routine or interrupted migration, check ownership'
+END;
+-- 两版均不支持在过程外写 IF ... SIGNAL。仅拒绝时让临时表报告带原因的重复键。
+SET @fb300_released = IF(@fb300_stop IS NOT NULL AND @fb300_acquired = 1, RELEASE_LOCK(@fb300_lock), 0);
+CREATE TEMPORARY TABLE fb300_entry_guard (reason VARCHAR(96) CHARACTER SET ascii PRIMARY KEY);
+INSERT INTO fb300_entry_guard (reason)
+    SELECT @fb300_stop FROM (SELECT 1 UNION ALL SELECT 2) AS blocked WHERE @fb300_stop IS NOT NULL;
+DROP TEMPORARY TABLE fb300_entry_guard;
+
+DROP PROCEDURE IF EXISTS fb300_install_empty;
+DROP PROCEDURE IF EXISTS fb300_ai;
+DROP PROCEDURE IF EXISTS fb300_check_shape;
+DROP PROCEDURE IF EXISTS fb300_guards;
+DROP PROCEDURE IF EXISTS fb300_server;
+SET SESSION group_concat_max_len = CAST(GREATEST(@fb300_old_length, 16384) AS UNSIGNED);
+-- 过程按创建时的 SQL 模式运行。只在缺少严格模式时补足，不放宽现有校验。
+SET @fb300_old_mode = @@SESSION.sql_mode;
+SET SESSION sql_mode = IF(FIND_IN_SET('STRICT_ALL_TABLES', @fb300_old_mode)
+                       OR FIND_IN_SET('STRICT_TRANS_TABLES', @fb300_old_mode),
+                       @fb300_old_mode, CONCAT_WS(',', NULLIF(@fb300_old_mode, ''), 'STRICT_ALL_TABLES'));
 DELIMITER $$
 
 -- 只接受已识别的官方产品和补丁。先核对元数据能力，再解析对应版本的动态语句。
 CREATE PROCEDURE fb300_server()
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v_visible INT;
     DECLARE v_enforced INT;
     DECLARE v_clause INT;
-    IF BINARY @@version_comment NOT IN ('MySQL Community Server (GPL)', 'MySQL Enterprise Server - Commercial') THEN
+    IF BINARY @@version_comment NOT IN ('MySQL Community Server (GPL)', 'MySQL Enterprise Server - Commercial')
+       AND NOT (BINARY @@version_comment = 'MySQL Community Server - GPL'
+                AND BINARY LEFT(VERSION(), 4) = '8.0.') THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unverified MySQL product';
     END IF;
     IF VERSION() NOT REGEXP '^(5[.]7[.]35|8[.]0[.](1[6-9]|[2-9][0-9]|[1-9][0-9]{2,}))(-commercial)?(-log)?$'
@@ -51,12 +117,14 @@ END$$
 -- 仅拼装下列固定片段，不拼接会话传入的数据库名、目标名或 SQL。
 -- 模式 probe 只操作临时表。install 在独占写入期间添加保护。verify 只核对完整定义。
 CREATE PROCEDURE fb300_guards(IN p_mode VARCHAR(8), IN p_done BOOLEAN, IN p_ext BOOLEAN)
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
     DECLARE v57 BOOLEAN DEFAULT FALSE;
     DECLARE v_i INT DEFAULT 1;
     DECLARE v_table VARCHAR(40);
     DECLARE v_name VARCHAR(40);
+    DECLARE v_check VARCHAR(40);
     DECLARE v_test VARCHAR(512);
     DECLARE v_expr VARCHAR(640);
     DECLARE v_part VARCHAR(800);
@@ -78,7 +146,7 @@ BEGIN
     ELSEIF p_mode = 'verify' THEN
         IF (SELECT COUNT(*) FROM information_schema.columns
              WHERE table_schema = DATABASE() AND generation_expression <> '') <>
-             IF(v57 AND p_done, 1 + 2 * p_ext, 0)
+             IF(p_done, 1 + 2 * p_ext, 0)
            OR (SELECT COUNT(*) FROM information_schema.table_constraints
              WHERE constraint_schema = DATABASE() AND constraint_type = 'CHECK') <>
              IF(NOT v57 AND p_done, 1 + 2 * p_ext, 0)
@@ -92,11 +160,13 @@ BEGIN
         -- N/P 为空，R 为 1 或 2，C 为 1。使用 ASCII 码避免大小写或排序规则折叠。
         IF v_i = 1 THEN
             SET v_table = 'sys_user';
-            SET v_name = IF(v57, 'fb_bootstrap_valid', 'ck_sys_user_bootstrap');
+            SET v_name = 'fb_bootstrap_valid';
+            SET v_check = 'ck_sys_user_bootstrap';
             SET v_test = 'if(field(ascii(bootstrap_phase),78,80),field(ifnull(bootstrap_revision,256),256),if(field(ascii(bootstrap_phase),82),field(bootstrap_revision,1,2),if(field(ascii(bootstrap_phase),67),field(bootstrap_revision,1),0)))';
         ELSEIF v_i = 2 THEN
             SET v_table = 'iot_sip_online_outbox';
-            SET v_name = IF(v57, 'fb_destination_valid', 'ck_sip_destination');
+            SET v_name = 'fb_destination_valid';
+            SET v_check = 'ck_sip_destination';
             -- ascii_bin 比较会忽略尾部空格。先核实 VARCHAR 的字节数，再按大小写敏感的列规则比较内容。
             SET v_test = CASE BINARY @fb_store
                 WHEN 'taos' THEN 'if(field(length(destination),4),field(destination,char(116,97,111,115)),0)'
@@ -107,7 +177,8 @@ BEGIN
                 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'X01: invalid destination';
             END IF;
         ELSE
-            SET v_name = IF(v57, 'fb_delivery_valid', 'ck_sip_delivery');
+            SET v_name = 'fb_delivery_valid';
+            SET v_check = 'ck_sip_delivery';
             -- P 无票据，I 和 D 的票据必须为 36 个字符。
             SET v_test = 'if(field(ascii(phase),80),field(ifnull(char_length(ticket),37),37),if(field(ascii(phase),73,68),field(char_length(ticket),36),0))';
         END IF;
@@ -115,10 +186,15 @@ BEGIN
         IF v57 THEN
             -- 5.7 不依赖被忽略的 CHECK。合法行计算空数组长度，非法行触发 JSON 文档错误。
             SET v_expr = CONCAT('json_length(if(', v_test, ',_ascii''[]'',_ascii''!''))');
-            SET v_part = CONCAT(' ADD COLUMN ', v_name, ' TINYINT GENERATED ALWAYS AS (', v_expr, ') STORED');
         ELSE
-            SET v_expr = CONCAT(v_test, '>0');
-            SET v_part = CONCAT(' ADD CONSTRAINT ', IF(p_mode = 'probe', CONCAT('fb300_test_',v_i),v_name), ' CHECK (', v_expr, ') ENFORCED');
+            -- MySQL 8.0.16 的多列 CHECK 可能漏检单列 UPDATE（Bug #95189）。
+            -- 任一依赖变化都会重算保护列，CHECK 只引用此列。NULL 也归入非法分支。
+            SET v_expr = CONCAT('if(', v_test, ',1,0)');
+        END IF;
+        SET v_part = CONCAT(' ADD COLUMN ', v_name, ' TINYINT GENERATED ALWAYS AS (', v_expr, ') STORED');
+        IF NOT v57 THEN
+            SET v_part = CONCAT(v_part, ', ADD CONSTRAINT ',
+                IF(p_mode = 'probe', CONCAT('fb300_test_',v_i),v_check), ' CHECK (', v_name, '=1) ENFORCED');
         END IF;
 
         IF p_mode IN ('probe','install') THEN
@@ -128,16 +204,18 @@ BEGIN
             DEALLOCATE PREPARE fb300_guard_stmt;
             SET @fb_guard_sql = NULL;
         ELSEIF p_mode = 'verify' THEN
-            IF v57 THEN
-                SELECT COUNT(*) INTO v_match FROM information_schema.columns
-                 WHERE table_schema = DATABASE() AND BINARY table_name = BINARY v_table
-                   AND BINARY column_name = BINARY v_name AND data_type = 'tinyint'
-                   AND extra = 'STORED GENERATED' AND is_nullable = 'YES' AND column_default IS NULL
-                   AND ordinal_position = ELT(v_i,22,13,14)
-                   AND BINARY LOWER(REPLACE(REPLACE(generation_expression,'`',''),' ','')) = BINARY v_expr;
-            ELSE
+            SELECT COUNT(*) INTO v_match FROM information_schema.columns
+             WHERE table_schema = DATABASE() AND BINARY table_name = BINARY v_table
+               AND BINARY column_name = BINARY v_name AND data_type = 'tinyint'
+               AND extra = 'STORED GENERATED' AND is_nullable = 'YES' AND column_default IS NULL
+               AND ordinal_position = ELT(v_i,22,13,14)
+               AND BINARY LOWER(REPLACE(REPLACE(generation_expression,'`',''),' ','')) = BINARY v_expr;
+            IF NOT (v_match <=> 1) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: generated guard definition or position mismatch';
+            END IF;
+            IF NOT v57 THEN
                 -- 5.7 无 ENFORCED 或 CHECK_CONSTRAINTS。仅 8.0 在运行时解析这段元数据查询。
-                SET @fb_guard_table = v_table, @fb_guard_name = v_name, @fb_guard_expr = v_expr, @fb_matches = NULL;
+                SET @fb_guard_table = v_table, @fb_guard_name = v_check, @fb_guard_expr = CONCAT(v_name,'=1'), @fb_matches = NULL;
                 SET @fb_guard_sql = CONCAT(
                     'SELECT COUNT(*) INTO @fb_matches ',
                     'FROM information_schema.table_constraints t ',
@@ -153,9 +231,9 @@ BEGIN
                 DEALLOCATE PREPARE fb300_guard_stmt;
                 SET v_match = @fb_matches;
                 SET @fb_guard_sql = NULL, @fb_guard_table = NULL, @fb_guard_name = NULL, @fb_guard_expr = NULL, @fb_matches = NULL;
-            END IF;
-            IF NOT (v_match <=> 1) THEN
-                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: guard definition, position or enforcement mismatch';
+                IF NOT (v_match <=> 1) THEN
+                    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: guard definition, position or enforcement mismatch';
+                END IF;
             END IF;
         END IF;
         SET v_i = v_i + 1;
@@ -192,9 +270,389 @@ BEGIN
 END$$
 
 
-CREATE PROCEDURE fb300_install_empty()
+-- 精确来源检查。分支位依次为标签、完成、外置。0 表示否，1 表示是。
+-- 列按物理序号连接，索引按二进制名称和位置连接，分隔符分别为 | 和分号。
+-- 归一 utf8mb3 别名、整数展示宽度和默认时间表达式。保留 tinyint(1)、ZEROFILL 和自增属性。
+-- 每一项都来自已核的开源定义，不含记录值。全量 SHOW CREATE、行格式和检查表达式仍须独立复核。
+CREATE PROCEDURE fb300_check_shape(IN p_tag BOOLEAN, IN p_done BOOLEAN, IN p_external BOOLEAN)
+COMMENT 'FastBee 3.0.0 migration helper'
 SQL SECURITY INVOKER
 BEGIN
+    DECLARE v_branch CHAR(3) CHARACTER SET ascii COLLATE ascii_bin;
+    DECLARE v_ext BOOLEAN;
+    SET v_branch = CONCAT(p_tag, p_done, p_external);
+    SET v_ext = p_done AND p_external;
+    CREATE TEMPORARY TABLE fb_shape (
+        tbl VARCHAR(64), coll VARCHAR(64), col_sha CHAR(64), idx_sha CHAR(64), branches VARCHAR(31)
+    ) ENGINE = InnoDB CHARACTER SET ascii COLLATE ascii_bin;
+    INSERT INTO fb_shape (tbl, coll, col_sha, idx_sha, branches) VALUES
+    ('app_language', 'utf8_unicode_ci', 'c23a0ef4c0fe35c7267cb6210f35f14468b59d543995f1eecf54f56888c18abb', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('app_preferences', 'utf8_unicode_ci', 'd12e8af5e06c656098d7fbe9470ab0db22c1d2b87f80625cf2e4baa5ababeb72', 'b072b5b0a8eb0fa3d3d5ee46863b1a67a5742eb6bb16b5325801339b22175db7', '000,001,010,011,110,111'),
+    ('gen_table', 'utf8mb4_general_ci', '256965088da4aeef2b16779b3cdf2740fedd5b4dcfc46dd0040c60eea48232a6', 'a5e12f6fea0f5cea9cc875aa92c0eab2fadb920f1d34cf8fbb0a8436c225db8b', '000,001,010,011,110,111'),
+    ('gen_table', 'utf8mb4_general_ci', '389fba98a35ea178b38dd2ecca05c7c789d41985c7c1903decc04ee00175a83b', 'a5e12f6fea0f5cea9cc875aa92c0eab2fadb920f1d34cf8fbb0a8436c225db8b', '100,101'),
+    ('gen_table_column', 'utf8mb4_general_ci', '64de340a43c1c16a106df0a018bdfa4b3a774fc1b0d9c29b2224d8cf13ec854a', '410d5f3ee471265fa56f30d13c06b1de4005c2dd6abab81e24f73264684d48d8', '000,001,010,011,100,101,110,111'),
+    ('iot_category', 'utf8_general_ci', 'c55f888568ecb11adcb21a1375a39c7e195979dda64fac857417fc7e89b7d276', '9b156b3eefd784e7b280ac36a0f4415fc334a217a4a5581ae91dc414a4aed9a6', '000,001,010,011,100,101,110,111'),
+    ('iot_device', 'utf8_general_ci', '7d551e170f571a1f33258dd55744b11c5e7c13d2bba12d0ee60226edd0c68bf9', '30b9714594691cc8d7e5963a6bd7d00c26e78c292ce19b9d37a76007441ed316', '000,001,010,011,100,101,110,111'),
+    ('iot_device_group', 'utf8_general_ci', 'c0132b76cba27e2e72bc6390d38c4687c511288b82443e03953ea9e14d0b520c', '3cde877db29526d51e3b69713ff3ab6cb45e8c5fe922d8a57a8c33a3eece9e3c', '000,001,010,011,100,101,110,111'),
+    ('iot_device_job', 'utf8mb4_general_ci', '17594aa25300ee1525016a8653a58b4b723dc49d1e1288a0dc5367192e962c63', 'a40f2622ba60a4e0c70edb556b2160ed867f9a5c0ff63bb5ae4da2a2fde6ffe5', '000,001,010,011,100,101,110,111'),
+    ('iot_device_log', 'utf8_general_ci', '0c5da8d33703b5880427ac211059e3426cfa312d0ac6533ff7c66dc6ca76c18c', '16d4baff92b9107d512b90b31736b339a1db80117baf0a0e900141ad6d71bf52', '000,001,010,011,110,111'),
+    ('iot_device_log', 'utf8_general_ci', '48585c33b75b84faf9a2b4c90abfebe73b1149857b2ac45ab8657649da6f87d9', '16d4baff92b9107d512b90b31736b339a1db80117baf0a0e900141ad6d71bf52', '100,101'),
+    ('iot_device_template', 'utf8_unicode_ci', '77e4e7408d61c076699e3d7d32e3cb22c4c82317316c4796bc47385de454be76', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,100,101,110,111'),
+    ('iot_device_user', 'utf8_general_ci', '55ffbb3791bb5a352ace184b19bf59818a2f234c83bb274a0585dc33eae2d2c0', 'dd997228bdc9e4f3aea51e7c81e5f9dd9239edc1af1f6b9f133ba0d75a700ea8', '000,001,010,011,100,101,110,111'),
+    ('iot_event_log', 'utf8_general_ci', '0c5da8d33703b5880427ac211059e3426cfa312d0ac6533ff7c66dc6ca76c18c', 'da2daacfbea5e7b6cb1a269209c53076d5bff64f47bf6c6e3d149df3c014359f', '000,001,010,011,110,111'),
+    ('iot_event_log', 'utf8_general_ci', '48585c33b75b84faf9a2b4c90abfebe73b1149857b2ac45ab8657649da6f87d9', 'da2daacfbea5e7b6cb1a269209c53076d5bff64f47bf6c6e3d149df3c014359f', '100,101'),
+    ('iot_function_log', 'utf8_unicode_ci', '5cd76b94f9faa7da97a07d615687221be7f5ce2b5fdb9876138c1572ecc81b38', '461828ec6a09aedeaa7c5ec219b129baa279899c9151eff3ed455002519b4356', '000,001,010,011,100,101,110,111'),
+    ('iot_group', 'utf8_general_ci', 'd7ff3be9bc4d54644918c680d5f3e68b7df6846184657e23354159281a1d902e', '633f7506982674a9bf3fea8ee1fe9ba9b1d19a3a8cc531313276a1c92c0c66d9', '000,001,010,011,100,101,110,111'),
+    ('iot_product', 'utf8_general_ci', '4a4c06e3028e043b933a7b53e2bf5fb9a6ef05442ff873d6d3c4bccfd2e1ccb4', 'f05e5e8facf8284e85cb09fd284b090434550d56cbfe32df2827ff7b95860241', '000,001,010,011,100,101,110,111'),
+    ('iot_product_authorize', 'utf8mb4_general_ci', '75a6712fa1f65e88c0c6ff45d24830c564e902787bfbfa1f7487b5a7298f3b09', 'ed2db961d4c7725cde906b7caf7175a61f7638f56e6ad2c8603ee43798b0321c', '000,001,010,011,100,101,110,111'),
+    ('iot_protocol', 'utf8mb4_general_ci', '85ea70d44ee93663901ab29dd84e57c54abeb5f7e56566dd0ab87be048bba92f', '6ae2bed29012b20eda3428b32b58c720c4264f260dec6c6ca290c4f1928e664d', '000,001,010,011,100,101,110,111'),
+    ('iot_scene', 'utf8mb4_general_ci', '5b83506ab6bdbf1e15287a6dfa9ff7ab1e177d52bcf990be8d983f7167ad1f6d', 'e5ae93752199da88936180143c62a9e7e629fbe5f2abb0529226a7a265989503', '000,001,010,011,100,101,110,111'),
+    ('iot_scene_script', 'utf8_unicode_ci', '7a2cdaa1ff88709752c5d6856500dfd9671c2587b3f34889f6058ff2ab72fb91', '4576b30effb3c4efd4b01286be9eaee6d7aa0cc74053dd99ad29f438e796b1ec', '000,001,010,011,100,101,110,111'),
+    ('iot_script', 'utf8_general_ci', 'e6044ebf379b9656def518e93e1484f87d067bcc6dba381e533a2080ca18e961', '4576b30effb3c4efd4b01286be9eaee6d7aa0cc74053dd99ad29f438e796b1ec', '000,001,010,011,100,101,110,111'),
+    ('iot_sip_online_outbox', 'utf8_general_ci', '7c4b75d78573102b1f1dc12ef4b9fece69ab9b7028bc3e253c885c8633693f07', 'f5f74b47c2008fd7317d5ed89b24b4a899c722d2e2845a55ea93bcac793c36e5', '011,111'),
+    ('iot_social_platform', 'utf8mb4_general_ci', '90c9baec1df20ede721c0d2a70f5d7a1bd630350109ce2455a32a5566b4a3b8b', '3cd612e988a5849fa3d48c59aa03c990edb7d5c14939f0088db1050700803c8e', '000,001,010,011,100,101,110,111'),
+    ('iot_social_user', 'utf8mb4_general_ci', '61bb62a5f109ca02e72fcc54df7d982d672cd9045cdd199e7d3b2fa4e5056e48', '570ef27de491fb3e30716b225d1da63fdd1a89ec29afbdd8655a616ce22583db', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model', 'utf8_general_ci', 'cf667a078f44c262d917ee816ba0faa0feb2bf4b73f0aae1ac3a13ccdc14579c', '2d65c64d29067cc1d848785dc66f471eac7426481a91799e0152655ed232f787', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model_template', 'utf8_general_ci', '32a6a654cccc5fe01b990927fafcbd2d66aefb072be9093d16c4b87fcd9d7944', '99253b78f301cd1d2e334401b36fa0c7eea1514976be71b0c511ab47829a5976', '000,001,010,011,100,101,110,111'),
+    ('iot_things_model_template_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('iot_things_model_translate', 'utf8_general_ci', 'a9acf3b353c3d05fbf22f7bfad27fce22e679f07a8c068ed890cdb112579f649', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('media_server', 'utf8_general_ci', 'c1e4f26c67b31a166bcdfbe39109b768300b7b6e07bb31ff9dc6cf34251d209b', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,100,101,110,111'),
+    ('news', 'utf8_general_ci', 'b0add2d13f160eafa05ce8575edfa73addab31255a3535147789c68ec8241d27', '59f1931509107a64e8467f881a02f7ad722fbff73e0adc733b67cdb98a1b720c', '000,001,010,011,100,101,110,111'),
+    ('news_category', 'utf8mb4_general_ci', '6b3abebf54709d59a563f6ac7cf7c4085ec70e5fa8c4a07b67788abb0e2373ed', 'b6f2485fab44e56f90362d3bb227177558b18998733ef51fa0ecad91b1a8bd0f', '000,001,010,011,100,101,110,111'),
+    ('oauth_access_token', 'utf8mb4_general_ci', '93fe237dfb4e47da6a40395a7a06105be8716c26dabf2050dd503de7fea69680', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_approvals', 'utf8mb4_general_ci', 'fc144c6e508a8c2521be8c035764fa6f4359cc76ecff6fe8c2b6b9fad36b8f56', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_client_details', 'utf8mb4_general_ci', '0e252003a1899687e2b6ea1641f3e118e7251fa689b6c8596087bf6eda5e897f', 'a0c3584f2f731341e531e15465438c1c1c60a495843d4bf70b015c7b9588f53b', '000,001,010,011,100,101,110,111'),
+    ('oauth_client_token', 'utf8mb4_general_ci', '5e47493275cad3cf6c1e68dd19f437839b46cf9cae4d2da795de39a4a447436b', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_code', 'utf8mb4_general_ci', '14e8bec09a0d6cee820af4c851464d16ac46dce313bc0a66706cc39240849874', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('oauth_refresh_token', 'utf8mb4_general_ci', '872f25bc365cd4f77dffcaf74ce8406c2f1dcce87c962114815d28b580c8b4fb', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', '000,001,010,011,100,101,110,111'),
+    ('qrtz_blob_triggers', 'utf8mb4_general_ci', '6366bf5ed73be8cebd096489f25fc36ac575f00eeee73f5889cf3ed66a1d5f78', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_calendars', 'utf8mb4_general_ci', '78bd2b0dd023974e0e7baa682f39a9e37d3870e48385f6024337869b79a80f1f', '3fde8e04d975b255469dcd7e2861637030a2c02dfbce9f4be8bbb029a78eb998', '000,001,010,011,100,101,110,111'),
+    ('qrtz_cron_triggers', 'utf8mb4_general_ci', '6dc8a3e8087546da4701744d6b085dfe1bba859cc6f3c70cbc67a5b2c356a5a7', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_fired_triggers', 'utf8mb4_general_ci', 'c9d1e58c793eb87823dbbe32f22a596128ed256b1a17effe7df34a4bdde571ca', '6ee299945627c79d70e011dbcae937608c1cb0cc1732568f4ce0915254dc8bdc', '000,001,010,011,100,101,110,111'),
+    ('qrtz_job_details', 'utf8mb4_general_ci', 'fc19fc2f47ee509b0411d3bd3c59f2abc089455b244c01884d3353d1092e737d', 'c9933eb3bfbbc05d2511cbfe29cb001e4084c5859316f80dd2e1b94ad25c7b82', '000,001,010,011,100,101,110,111'),
+    ('qrtz_locks', 'utf8mb4_general_ci', 'af2afbfbb0a5dd7af72d4ca668b7e5df3b49df110e5c56e6262819238d36704f', 'f7b391f4e43900a8fc53cf756bc29278c4c02577930adbde3826bbf4a3b7f444', '000,001,010,011,100,101,110,111'),
+    ('qrtz_paused_trigger_grps', 'utf8mb4_general_ci', '8a3a6498db8cbbddc002c24962547fe54b9312ad03b762864e6e0b60a50d637d', '5cf4f90e9a7ff184d9d488b25fa240e434f260f273f3909928c8cb84f14ddbbd', '000,001,010,011,100,101,110,111'),
+    ('qrtz_scheduler_state', 'utf8mb4_general_ci', '74fd1b950f2d2f1153da11ae0af75889648cce95045c2f478ba250a6d408050c', '0fa5e5f8f2740d9e1294d891e763faf06bc8bb9a7f2a0224c678e20b3b2ae8df', '000,001,010,011,100,101,110,111'),
+    ('qrtz_simple_triggers', 'utf8mb4_general_ci', '2f0e6a821006b1bbe189d60cd035f7e931d200b4e03f64611c7514589f82176f', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_simprop_triggers', 'utf8mb4_general_ci', '3dbe02bf9bac8a2fec79d83c79151e69c364acb86ab966b24d66914c42add507', '6671acdcde08d4ee480b68f1b3fe75c54b35a3e89be6caf877cba085d07d6055', '000,001,010,011,100,101,110,111'),
+    ('qrtz_triggers', 'utf8mb4_general_ci', '2fc6b2b90109ac29b46d2b7a362f4fb8d7fbce3e22d699ae2ca65eeb0b799e4f', '409ca504080dca6996f8c57f030e89271a8f04d57927f38f717e62bee92b15f2', '000,001,010,011,100,101,110,111'),
+    ('sip_config', 'utf8_general_ci', '746be75a8e4185b41aa0f3f5e6d56ec81c18cf8c3ea4073f492892eec2ba9a8e', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '100,101'),
+    ('sip_config', 'utf8_general_ci', '97cad2b5bf36fa5f673d616c1f33c9ba7eddd53d867e431776cfda24054d14ee', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sip_device', 'utf8_general_ci', '1fe3e813ec2b98919875ad0d063e49b0dcefd8d61acbfa556d32e801cbae1d1d', '9aace1ba1fd233df6bf0dde6fb3154beb2c1d869d311f82f2f3b709508be0725', '000,001,010,011,110,111'),
+    ('sip_device', 'utf8_general_ci', '2b1625073911ff77fcc0f1c283f7d88faecde0fce82f8dcf9b44d70e73528b2e', '9aace1ba1fd233df6bf0dde6fb3154beb2c1d869d311f82f2f3b709508be0725', '100,101'),
+    ('sip_device_channel', 'utf8_general_ci', '276089b790854024ef7ade381b1102579333eaeb188b77b8d05d8f76e864aa4a', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '100,101'),
+    ('sip_device_channel', 'utf8_general_ci', 'b4f40eec2536d44c318741232173be8e830f3734f7c32d36db56821599fba77a', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '110,111'),
+    ('sip_device_channel', 'utf8_general_ci', 'cf6c4ced50c82ab1bcb0aeed46e8fe9d556e00c25b275315f6edcfec6263e950', 'e433e281d68496406c83ae078a3ad96cc246a0ac53c34185850c5bfe94434c20', '000,001,010,011'),
+    ('sys_auth_user', 'utf8mb4_general_ci', 'f4ea4ae0ae60bb92b1ede8a86b8aafec64a45f50df9770d48a5d952b94b91380', '06020336011bf7f5008ab04260f2536d042ab4fffd6079c53d82b4040753a6f1', '000,001,010,011,100,101,110,111'),
+    ('sys_config', 'utf8mb4_general_ci', '1af0d3e63cb8c3b7ca9c0dc90a0534900be6c03c3ec725831dac10586c684cac', '6a0f26eae7b469a99fe223d1b70f622a8fe9fbe35868f945aa07b7181eacb21a', '000,001,010,011,100,101,110,111'),
+    ('sys_dept', 'utf8mb4_general_ci', '3e48223476cab5beaeb137f5fea585aae5dd3fb71d1fe5582b1ef64944eab550', '7bda49d40797305a7c63549856465ff15b31975854173b80237330a1e3cdf805', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_data', 'utf8mb4_general_ci', '33171a526c33829eedf6d1bf5b50729c1a003b3fc3ca244d83a1b93866feb9c2', '8c1ce4725f4325d1fd3dba45286304344a9c4601def4fc1440f67593ca62d2cf', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_data_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_dict_type', 'utf8mb4_general_ci', '3495ee5dd83cbb75c96f3aa5c0a340844b10faffbb616dfe2ef444141f8b8d65', '19a0d445f0ec2ac398209f89b62c81ada79d44bd59242d376bb871cd8ef07d22', '000,001,010,011,100,101,110,111'),
+    ('sys_dict_type_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_job', 'utf8mb4_general_ci', '05a7f91a66e302047a818d25e268a59a30a61e033cfa8cdc88f1ad398db5357d', '9408f93c785673cbf25570c2851f7ff58710e2d59136c65ec65d17ebbabd240a', '000,001,010,011,100,101,110,111'),
+    ('sys_job_log', 'utf8mb4_general_ci', '47e797b126a11bf18595d8e018192e4d481ee312cb4c40d3404bdbc9cf6202b9', 'a273b6c9fa4c2a4782b088162ecd40c07f220728a0a4c6da0b268ef653794f06', '000,001,010,011,100,101,110,111'),
+    ('sys_logininfor', 'utf8mb4_general_ci', '4b9b3ce89426585ccb2fc93d3b91cbe4735ca77bef1cf6a52f4caea9849313e2', '4731610415325107071215c456f981914c8cb5707165c75ec19a32df23e591b4', '000,001,010,011,100,101,110,111'),
+    ('sys_menu', 'utf8mb4_general_ci', 'fbdcc386d7e23bb35c83a9b86de168f0820cc7c2284247fabea2c6b48bea1a6d', 'f870441a5d78048196ed6e522445bde348556e546cd986326c1a89e39d38dea0', '000,001,010,011,100,101,110,111'),
+    ('sys_menu_translate', 'utf8_general_ci', 'a283607340dcdae4b762d432fb7bc7e19973f0d2176b1a7be95d2539333b013f', '0788ddaf5b136cd6b26c784c30f8ac4104595dfeb471dfbcc3f9700c061711f8', '000,001,010,011,110,111'),
+    ('sys_notice', 'utf8mb4_general_ci', 'cff89c0b7a5c606c05706f5b91cfe89435eff290569c883b9a1ce0d6d52fadff', '96b5d13d7c2d7e87f82b7c050112bcdbe5b39355795d7937e312d46ab467cf0f', '000,001,010,011,100,101,110,111'),
+    ('sys_oper_log', 'utf8mb4_general_ci', '906985de9ca961bc1c292f4e096b4ef6bd5db02136d6582b8d1d61c2ac66a158', '648c0108df62f4c157db7aae5c09452a4ef3856a6561257b97a3a066ff02b411', '000,001,010,011,110,111'),
+    ('sys_oper_log', 'utf8mb4_general_ci', 'd1e204daa608e9a264ecca786cf553ab338d321e8c9ff6ead070540b3aec250b', '523c8cffd6f012d81be5d1da696ac8bd17b220a09733ab7cdb2995d38f7487d1', '100,101'),
+    ('sys_post', 'utf8mb4_general_ci', '9fbf3439ab96d425fc45a0ba2703f3880169b7412711c3309a4c36dc038aafa0', 'a15b36d6bbfda8c601d92cdd492f7fa1d8eaf3f8d9847a3cbe737dd37a8b91f2', '000,001,010,011,100,101,110,111'),
+    ('sys_role', 'utf8mb4_general_ci', '5e213a8140346556efc54885d2ad95bc106e8ff5fac08856baae639be2ee58c4', 'e209a8620c72eeb639afa0ca5df7cb9e7dc6b4dbbc8e8c85dc6eebe9681a255b', '000,001,010,011,100,101,110,111'),
+    ('sys_role_dept', 'utf8mb4_general_ci', '915de69b81a5202c2b13682961fcc562fda77545dc8eadc6c7595b96842ff06b', '52ebc31517bcb046e322dd76e765cbffd0331e7390f5a84d4cc80c125cdd0464', '000,001,010,011,100,101,110,111'),
+    ('sys_role_menu', 'utf8mb4_general_ci', '77eebb7ec84816707d9326f1bf7cbe18d1d872a8279521b64f5f876b3a472382', '94600d867fb291e27ceb04a2c6f1efefd901198b82a56949358f9966521adc2e', '000,001,010,011,100,101,110,111'),
+    ('sys_user', 'utf8mb4_general_ci', 'beacaa58eaf3ed5e9cda16ca31b9d684bcb679c5c24e8f109a6e8bcb737a0faf', '749eab260fce46f04095112c56d077797bf964e5996a0a6268eacc23f1bf275c', '010,011,110,111'),
+    ('sys_user', 'utf8mb4_general_ci', '661c4d10322da7a45d437b2f166b9e150b2974ff41a25eeff5baa7baa9e5b834', '749eab260fce46f04095112c56d077797bf964e5996a0a6268eacc23f1bf275c', '000,001,100,101'),
+    ('sys_user_post', 'utf8mb4_general_ci', 'baf04770e5e331f198535ed34eac0e71f20dc9ca629f46b500d3879f2b701a37', 'b1af7d3bad49deb52526d215569cfe9eb4a63c0addc64311e70435f3319da1d9', '000,001,010,011,100,101,110,111'),
+    ('sys_user_role', 'utf8mb4_general_ci', 'f381c3b3c5769a4b8bd72dd02707e2ca68a4d3956feee6ff2625b7fbf682a3a5', '8f570e00230d2337d03dbadd5a87771716eae61268d91251c4f5607db3dca1ab', '000,001,010,011,100,101,110,111');
+
+    -- 两版在业务列末追加同名同序的保护列，表达式和强制约束由 fb300_guards 逐一核对。
+    IF p_done THEN
+        UPDATE fb_shape SET col_sha = '68a8a2f7f0ec56fc45ab3059ff1da239fe26c9f8d91e9f32ae13d351ecb55823'
+         WHERE tbl = 'sys_user' AND FIND_IN_SET(v_branch, branches);
+        IF p_external THEN
+            UPDATE fb_shape SET col_sha = '88df16ee99299162843815d200b7397b0b3e919630946a34a6e361f67b443075'
+             WHERE tbl = 'iot_sip_online_outbox' AND FIND_IN_SET(v_branch, branches);
+        END IF;
+    END IF;
+
+    -- 完成态有无 AI 分别核对。部分建表或多出未知表时，表集及完整指纹必须拒绝。
+    IF p_done AND EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()
+                            AND table_name IN ('ai_provider','ai_model','ai_chat_session','ai_chat_message')) THEN
+        INSERT INTO fb_shape (tbl, coll, col_sha, idx_sha, branches) VALUES
+        ('ai_provider', 'utf8mb4_general_ci', '825aa30fb4926c5c307275c9bc0ef14f74410239db0abcaa75537f96f22e3c28', 'c24623455ff462dd3d60f765a3af3e68d214aae27498980eccc66df3ef006051', '010,011,110,111'),
+        ('ai_model', 'utf8mb4_general_ci', '97cedc8500af24cd46a594c8547419de07bfb6f177b7430e9cb3dc86e5848e5e', '5880e906bc02f91f1d9d4d12e8a658b001efb0e50e7a7fcbef1a047b730d8fe4', '010,011,110,111'),
+        ('ai_chat_session', 'utf8mb4_general_ci', '241b22c4a0ceda26d37dde3dcb79ef54de00d8edbdc3fac7ce5e96463b201376', '9494c2f2f43231298ae49cbf8e2b11fe9882f69ad2bd423593853b6e28ed14cd', '010,011,110,111'),
+        ('ai_chat_message', 'utf8mb4_general_ci', '9348b0677e15d53c911c9c5318e45ba03daa637c6d7949063f7c4a93b3b41cd9', '80a64ac018630521801f81c633e7986bab0e000549b03ba2300fc17df47e3a19', '010,011,110,111');
+    END IF;
+
+    -- T01 按实际默认定义识别来源。默认 1 不能作为任何通道的归属证据。
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = DATABASE() AND table_name = 'sip_device_channel'
+           AND column_name = 'tenant_id' AND data_type = 'bigint' AND is_nullable = 'NO'
+           AND ((p_tag AND column_default = '1') OR (NOT p_tag AND column_default IS NULL))
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'T01: tenant default does not match expected source';
+    END IF;
+    IF (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE())
+         <> (SELECT COUNT(*) FROM fb_shape WHERE FIND_IN_SET(v_branch, branches)) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected table set for 2.1 source or partial migration';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM fb_shape s
+        LEFT JOIN information_schema.tables t ON t.table_schema = DATABASE() AND BINARY t.table_name = BINARY s.tbl
+        LEFT JOIN (
+            SELECT table_name,
+                   SHA2(GROUP_CONCAT(CONCAT_WS('|', column_name,
+                       CASE WHEN data_type IN ('tinyint','smallint','mediumint','int','bigint')
+                                  AND column_type NOT LIKE '%zerofill%' AND column_type NOT LIKE 'tinyint(1)%'
+                            THEN CONCAT(data_type, IF(column_type LIKE '%unsigned%', ' unsigned', ''))
+                            ELSE LOWER(REPLACE(column_type, ', ', ',')) END,
+                       is_nullable, fb_default,
+                       IFNULL(REPLACE(collation_name, 'utf8mb3_', 'utf8_'), '-'),
+                       CASE WHEN data_type IN ('datetime','timestamp') AND datetime_precision = 0
+                                 AND BINARY fb_extra IN ('on update current_timestamp','on update current_timestamp()','on update current_timestamp(0)')
+                            THEN 'on update current_timestamp'
+                            ELSE fb_extra END)
+                       ORDER BY ordinal_position SEPARATOR ';'), 256) AS col_sha
+              FROM (
+                  -- 只分离 8.0 时间函数默认值的 DEFAULT_GENERATED，保留自增、生成列和其他属性。
+                  SELECT f.*,
+                         CASE WHEN VERSION() LIKE '8.0.%' AND data_type IN ('datetime','timestamp')
+                                    AND BINARY fb_default = BINARY CONCAT('CURRENT_TIMESTAMP',
+                                        IF(datetime_precision = 0, '', CONCAT('(', datetime_precision, ')')))
+                              THEN CASE WHEN BINARY LOWER(extra) = 'default_generated' THEN ''
+                                        WHEN BINARY LEFT(LOWER(extra), 18) = 'default_generated ' THEN SUBSTRING(LOWER(extra), 19)
+                                        ELSE '<missing default_generated>' END
+                              ELSE LOWER(extra) END AS fb_extra
+                    FROM (
+                        -- 零精度统一不带括号。显式小数秒精度必须和列精度相符。
+                        SELECT table_name, column_name, column_type, data_type, datetime_precision,
+                               ordinal_position, is_nullable, collation_name, extra,
+                               CASE WHEN data_type IN ('datetime','timestamp') AND datetime_precision = 0
+                                          AND BINARY UPPER(column_default) IN ('CURRENT_TIMESTAMP','CURRENT_TIMESTAMP()','CURRENT_TIMESTAMP(0)')
+                                    THEN 'CURRENT_TIMESTAMP'
+                                    WHEN data_type IN ('datetime','timestamp') AND datetime_precision BETWEEN 1 AND 6
+                                          AND BINARY UPPER(column_default) = BINARY CONCAT('CURRENT_TIMESTAMP(', datetime_precision, ')')
+                                    THEN UPPER(column_default)
+                                    ELSE IFNULL(column_default, '<null>') END AS fb_default
+                          FROM information_schema.columns WHERE table_schema = DATABASE()
+                    ) f
+              ) normalized_columns
+             GROUP BY table_name
+        ) c ON c.table_name = t.table_name
+        LEFT JOIN (
+            SELECT table_name,
+                   SHA2(GROUP_CONCAT(CONCAT_WS('|', index_name, non_unique, seq_in_index, column_name,
+                                               index_type, collation)
+                       ORDER BY BINARY index_name, seq_in_index SEPARATOR ';'), 256) AS idx_sha
+              FROM information_schema.statistics WHERE table_schema = DATABASE() GROUP BY table_name
+        ) i ON i.table_name = t.table_name
+        WHERE FIND_IN_SET(v_branch, s.branches) AND
+              (t.table_name IS NULL OR t.table_type <> 'BASE TABLE' OR t.engine <> 'InnoDB'
+               OR BINARY REPLACE(t.table_collation, 'utf8mb3_', 'utf8_') <> BINARY s.coll
+               OR NOT (BINARY c.col_sha <=> BINARY s.col_sha)
+               OR BINARY IFNULL(i.idx_sha, SHA2('', 256)) <> BINARY s.idx_sha)
+    ) OR EXISTS (
+        SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE()
+          AND (sub_part IS NOT NULL OR column_name IS NULL /*!80016 OR is_visible <> 'YES' */)
+    ) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unknown tables, columns, defaults, keys or partial migration';
+    END IF;
+    DROP TEMPORARY TABLE fb_shape;
+    IF (SELECT COUNT(*) FROM information_schema.referential_constraints
+         WHERE constraint_schema = DATABASE()) <> 5
+       OR (SELECT COUNT(*) FROM information_schema.referential_constraints
+            WHERE constraint_schema = DATABASE() AND unique_constraint_schema = DATABASE()
+              AND delete_rule IN ('RESTRICT','NO ACTION') AND update_rule IN ('RESTRICT','NO ACTION')
+              AND constraint_name = CONCAT(UPPER(table_name), '_ibfk_1')
+              AND ((table_name = 'qrtz_triggers' AND referenced_table_name = 'qrtz_job_details')
+                OR (table_name IN ('qrtz_cron_triggers','qrtz_blob_triggers','qrtz_simple_triggers','qrtz_simprop_triggers')
+                    AND referenced_table_name = 'qrtz_triggers'))) <> 5
+       OR (SELECT COUNT(*) FROM information_schema.key_column_usage
+            WHERE table_schema = DATABASE() AND referenced_table_schema = DATABASE()
+              AND column_name = referenced_column_name AND ordinal_position = position_in_unique_constraint
+              AND column_name = ELT(ordinal_position, 'sched_name',
+                  IF(table_name = 'qrtz_triggers', 'job_name', 'trigger_name'),
+                  IF(table_name = 'qrtz_triggers', 'job_group', 'trigger_group'))) <> 15 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: foreign keys differ';
+    END IF;
+    CALL fb300_guards('verify', p_done, v_ext);
+END$$
+
+-- D10 由调用方控制 DDL 和目录事务。只使用自增主键，不沿用商业版 ID 或增加授权。
+CREATE PROCEDURE fb300_ai(IN p_mode VARCHAR(12))
+COMMENT 'FastBee 3.0.0 migration helper'
+SQL SECURITY INVOKER
+ai: BEGIN
+    DECLARE v_seq INT DEFAULT 1;
+    DECLARE v_parent INT;
+    DECLARE v_parent_id BIGINT;
+    DECLARE v_id BIGINT;
+    DECLARE v_matches INT;
+    IF NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID()) OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
+       OR p_mode IS NULL OR p_mode NOT IN ('preflight','create','seed','verify') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: invalid AI migration session';
+    END IF;
+    IF p_mode = 'create' THEN
+        CREATE TABLE ai_provider (
+            provider_id bigint NOT NULL AUTO_INCREMENT,
+            code varchar(64) NOT NULL,
+            name varchar(100) NOT NULL,
+            adapter varchar(20) NOT NULL,
+            endpoint varchar(512) NOT NULL,
+            credential varchar(2048) NOT NULL,
+            enabled tinyint NOT NULL,
+            created_by bigint NOT NULL,
+            created_at datetime(3) NOT NULL,
+            updated_by bigint NOT NULL,
+            updated_at datetime(3) NOT NULL,
+            PRIMARY KEY (provider_id),
+            UNIQUE KEY uk_provider_code (code)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_model (
+            model_id bigint NOT NULL AUTO_INCREMENT,
+            provider_id bigint NOT NULL,
+            code varchar(128) NOT NULL,
+            name varchar(100) NOT NULL,
+            model_type varchar(12) NOT NULL DEFAULT 'CHAT',
+            context_length int NOT NULL,
+            max_tokens int NOT NULL,
+            temperature decimal(4,3) NOT NULL,
+            top_p decimal(4,3) NOT NULL,
+            enabled tinyint NOT NULL,
+            default_slot tinyint NULL COMMENT '仅默认模型为 1，其余为 NULL',
+            created_by bigint NOT NULL,
+            created_at datetime(3) NOT NULL,
+            updated_by bigint NOT NULL,
+            updated_at datetime(3) NOT NULL,
+            PRIMARY KEY (model_id),
+            UNIQUE KEY uk_provider_model (provider_id, code),
+            UNIQUE KEY uk_default_chat (default_slot)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_chat_session (
+            session_id char(36) NOT NULL,
+            user_id bigint NOT NULL,
+            title varchar(100) NOT NULL,
+            status varchar(16) NOT NULL,
+            turn_no int NOT NULL,
+            created_at datetime(3) NOT NULL,
+            last_message_at datetime(3) NOT NULL,
+            PRIMARY KEY (session_id),
+            KEY idx_session_user_time (user_id, last_message_at, session_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+        CREATE TABLE ai_chat_message (
+            message_id bigint NOT NULL AUTO_INCREMENT,
+            session_id char(36) NOT NULL,
+            user_id bigint NOT NULL,
+            turn_no int NOT NULL,
+            request_id char(36) NOT NULL,
+            role varchar(12) NOT NULL,
+            content mediumtext NOT NULL,
+            provider_code varchar(64) NOT NULL,
+            model_code varchar(128) NOT NULL,
+            status varchar(16) NOT NULL,
+            error_code varchar(48) NULL,
+            elapsed_ms bigint NULL,
+            input_tokens int NULL,
+            output_tokens int NULL,
+            created_at datetime(3) NOT NULL,
+            PRIMARY KEY (message_id),
+            UNIQUE KEY uk_user_request_role (user_id, request_id, role),
+            UNIQUE KEY uk_session_turn_role (session_id, turn_no, role),
+            KEY idx_session_message (session_id, message_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+        LEAVE ai;
+    END IF;
+
+    CREATE TEMPORARY TABLE fb_ai_menu (
+        seq INT PRIMARY KEY, parent_seq INT NOT NULL, kind CHAR(1), route_path VARCHAR(64),
+        component VARCHAR(128), perm VARCHAR(100), zh VARCHAR(50), en VARCHAR(100), icon VARCHAR(64),
+        actual_id BIGINT NULL UNIQUE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+    INSERT INTO fb_ai_menu (seq, parent_seq, kind, route_path, component, perm, zh, en, icon) VALUES
+    (1, 0, 'M', 'ai', NULL, '', '智能助手', 'AI', 'chat'),
+    (2, 1, 'C', 'chat', 'ai/chat/index', 'ai:chat:add', '物联网助手', 'IoT assistant', 'message'),
+    (3, 1, 'C', 'chatRecord', 'ai/chatRecord/index', 'ai:chatRecord:list', '运行记录', 'Run history', 'list'),
+    (4, 1, 'C', 'modelService', 'ai/modelService/index', 'ai:model:list', '模型管理', 'Model management', 'system'),
+    (5, 3, 'F', '#', '', 'ai:chatRecord:query', '运行记录详情', 'View conversation', '#'),
+    (6, 3, 'F', '#', '', 'ai:chatRecord:remove', '删除运行记录', 'Delete conversation', '#'),
+    (7, 4, 'F', '#', '', 'ai:provider:list', '厂商列表', 'List providers', '#'),
+    (8, 4, 'F', '#', '', 'ai:provider:query', '查询厂商', 'View provider', '#'),
+    (9, 4, 'F', '#', '', 'ai:provider:add', '新增厂商', 'Add provider', '#'),
+    (10, 4, 'F', '#', '', 'ai:provider:edit', '编辑厂商', 'Edit provider', '#'),
+    (11, 4, 'F', '#', '', 'ai:provider:remove', '删除厂商', 'Delete provider', '#'),
+    (12, 4, 'F', '#', '', 'ai:model:query', '查询模型', 'View model', '#'),
+    (13, 4, 'F', '#', '', 'ai:model:add', '新增模型', 'Add model', '#'),
+    (14, 4, 'F', '#', '', 'ai:model:edit', '编辑模型', 'Edit model', '#'),
+    (15, 4, 'F', '#', '', 'ai:model:remove', '删除模型', 'Delete model', '#');
+
+    -- 用户和角色权限均按逗号拆分。逐项检查保留的 ai: 前缀，避免旧角色因新增接口意外获权。
+    -- 2.1 存在指向历史空缺 ID 的角色关联。保留原记录，仅拦截可能被自增分配的 ID。
+    -- 写入后仍逐个检查 LAST_INSERT_ID()，防止新菜单激活旧授权。
+    IF p_mode IN ('preflight','seed') AND (EXISTS (
+        SELECT 1 FROM sys_menu m WHERE LOWER(TRIM(m.component)) LIKE 'ai/%'
+            OR LOWER(m.perms) REGEXP '(^|,)[[:space:][:cntrl:]]*ai:' OR (m.parent_id = 0 AND LOWER(TRIM(m.path)) = 'ai')
+            OR EXISTS (SELECT 1 FROM fb_ai_menu s WHERE TRIM(m.menu_name) = s.zh)
+    ) OR EXISTS (
+        SELECT 1 FROM sys_role_menu r
+         WHERE r.menu_id > (SELECT COALESCE(MAX(menu_id), 0) FROM sys_menu)
+    )) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: conflicting AI menu or orphaned role assignment';
+    END IF;
+    IF p_mode = 'preflight' THEN
+        DROP TEMPORARY TABLE fb_ai_menu;
+        LEAVE ai;
+    END IF;
+
+    WHILE v_seq <= 15 DO
+        SELECT parent_seq INTO v_parent FROM fb_ai_menu WHERE seq = v_seq;
+        SET v_parent_id = 0;
+        IF v_parent > 0 THEN
+            SELECT actual_id INTO v_parent_id FROM fb_ai_menu WHERE seq = v_parent;
+        END IF;
+        IF p_mode = 'seed' THEN
+            INSERT INTO sys_menu (menu_name, parent_id, order_num, path, component, is_frame, is_cache,
+                                  menu_type, visible, status, perms, icon)
+            SELECT zh, v_parent_id, seq, route_path, component, '1', '1', kind, '0', '0', perm, icon
+              FROM fb_ai_menu WHERE seq = v_seq;
+            SET v_id = LAST_INSERT_ID();
+            IF EXISTS (SELECT 1 FROM sys_role_menu WHERE menu_id = v_id) THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: existing role assignment uses new menu id';
+            END IF;
+            INSERT INTO sys_menu_translate (id, zh_cn, en_us)
+            SELECT v_id, zh, en FROM fb_ai_menu WHERE seq = v_seq;
+        END IF;
+        SELECT COUNT(*), MAX(m.menu_id) INTO v_matches, v_id
+          FROM fb_ai_menu s JOIN sys_menu m ON m.parent_id = v_parent_id AND BINARY m.menu_type = BINARY s.kind
+           AND BINARY m.path = BINARY s.route_path AND (BINARY m.component <=> BINARY s.component)
+           AND BINARY m.perms = BINARY s.perm AND BINARY m.menu_name = BINARY s.zh
+           AND m.is_frame = '1' AND COALESCE(m.`query`, '') = ''
+          JOIN sys_menu_translate t ON t.id = m.menu_id AND BINARY t.zh_cn = BINARY s.zh AND BINARY t.en_us = BINARY s.en
+         WHERE s.seq = v_seq;
+        IF v_matches <> 1 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: missing, duplicate or mismatched AI menu or translation';
+        END IF;
+        UPDATE fb_ai_menu SET actual_id = v_id WHERE seq = v_seq;
+        SET v_seq = v_seq + 1;
+    END WHILE;
+    IF EXISTS (SELECT 1 FROM sys_menu m LEFT JOIN fb_ai_menu s ON s.actual_id = m.menu_id
+               WHERE s.seq IS NULL AND (LOWER(TRIM(m.component)) LIKE 'ai/%' OR LOWER(m.perms) REGEXP '(^|,)[[:space:][:cntrl:]]*ai:'
+                     OR (m.parent_id = 0 AND LOWER(TRIM(m.path)) = 'ai'))) THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: unexpected AI menu or permission';
+    END IF;
+    DROP TEMPORARY TABLE fb_ai_menu;
+END$$
+
+CREATE PROCEDURE fb300_install_empty()
+COMMENT 'FastBee 3.0.0 migration helper'
+SQL SECURITY INVOKER
+install_empty: BEGIN
     DECLARE v_external BOOLEAN;
     DECLARE v_parent_1 BIGINT;
     DECLARE v_parent_2 BIGINT;
@@ -209,18 +667,26 @@ BEGIN
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
     BEGIN
         ROLLBACK;
+        SET SESSION group_concat_max_len = CAST(@fb300_old_length AS UNSIGNED);
+        SET @fb300_released = RELEASE_LOCK(@fb300_lock);
         RESIGNAL;
     END;
 
-    IF DATABASE() IS NULL OR NOT (BINARY DATABASE() <=> BINARY @fb_schema)
-       OR LOWER(DATABASE()) IN ('mysql','sys','information_schema','performance_schema')
-       OR NOT (BINARY @fb_review <=> 'EXCLUSIVE_BACKUP_VERIFIED')
-       OR COALESCE(BINARY @fb_store, '') NOT IN ('mysql','taos','iotdb','influx')
-       OR @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
-       OR @@character_set_client <> 'utf8mb4' OR @@character_set_connection <> 'utf8mb4'
+    IF @fb300_stop IS NOT NULL OR DATABASE() IS NULL OR NOT (BINARY DATABASE() <=> BINARY @fb300_database)
+       OR NOT (IS_USED_LOCK(@fb300_lock) <=> CONNECTION_ID())
+       OR LOWER(DATABASE()) IN ('mysql','sys','information_schema','performance_schema') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: target database or session changed';
+    END IF;
+    IF COALESCE(BINARY @fb_store, '') NOT IN ('mysql','taos','iotdb','influx') THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unknown storage, expected mysql, taos, iotdb or influx';
+    END IF;
+    IF @@autocommit <> 1 OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: enable autocommit, foreign_key_checks and unique_checks';
+    END IF;
+    IF @@character_set_client <> 'utf8mb4' OR @@character_set_connection <> 'utf8mb4'
        OR NOT (FIND_IN_SET('STRICT_ALL_TABLES', @@sql_mode) OR FIND_IN_SET('STRICT_TRANS_TABLES', @@sql_mode))
        OR FIND_IN_SET('NO_BACKSLASH_ESCAPES', @@sql_mode) THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: verify MySQL, schema, session, storage and backup';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: require utf8mb4, strict mode and backslash escapes';
     END IF;
     CALL fb300_server();
     SET v_external = BINARY @fb_store <> 'mysql';
@@ -232,14 +698,34 @@ BEGIN
        OR EXISTS (SELECT 1 FROM information_schema.views WHERE table_schema = DATABASE()) THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected triggers, events or views';
     END IF;
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE())
-       OR EXISTS (SELECT 1 FROM information_schema.routines
-                   WHERE routine_schema = DATABASE() AND routine_name NOT IN ('fb300_install_empty','fb300_server','fb300_guards'))
+    IF EXISTS (SELECT 1 FROM information_schema.routines
+                   WHERE routine_schema = DATABASE() AND routine_name NOT IN ('fb300_install_empty','fb300_ai','fb300_check_shape','fb300_server','fb300_guards'))
        OR COALESCE(BINARY @fb_captcha, '') NOT IN ('true','false')
        OR COALESCE(BINARY @fb_registration, '') NOT IN ('true','false') THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: fresh empty schema and explicit account policies required';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: unexpected routine or invalid captcha / registration option';
     END IF;
 
+    -- 只读识别已初始化目标。空库以外的分支永远不执行建表、补种或修改账号。
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()) THEN
+        -- 新装与维护版完成态的结构相同。逐列、逐索引、逐约束验证，拒绝部分建表。
+        CALL fb300_check_shape(FALSE, TRUE, v_external);
+        IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = DATABASE()
+                       AND table_name = 'ai_chat_session') THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'D10: use the upgrade file for an existing 3.0.0 database';
+        END IF;
+        CALL fb300_ai('verify');
+        -- 最后一批种子在同一事务提交。允许业务已增加行，绝不以默认策略覆盖存量。
+        IF (SELECT COUNT(*) FROM sys_config WHERE BINARY config_key = 'sys.account.captchaEnabled') <> 1
+           OR (SELECT COUNT(*) FROM sys_config WHERE BINARY config_key = 'sys.account.registerUser') <> 1
+           OR (SELECT COUNT(DISTINCT language) FROM app_language WHERE language IN ('zh-CN','en-US')) <> 2
+           OR (SELECT COUNT(*) FROM sys_dict_type x JOIN sys_dict_type_translate t ON x.dict_id = t.id) < 23
+           OR (SELECT COUNT(*) FROM sys_dict_data x JOIN sys_dict_data_translate t ON x.dict_code = t.id) < 83
+           OR (SELECT COUNT(*) FROM sys_menu x JOIN sys_menu_translate t ON x.menu_id = t.id) < 33 THEN
+            SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: partial installation or missing seed data, verify backup before recovery';
+        END IF;
+        SELECT 'ALREADY_INSTALLED' AS installation, 'CHECK_ONLY' AS verification;
+        LEAVE install_empty;
+    END IF;
     CALL fb300_guards('probe', TRUE, v_external);
 
 -- 先创建被引用表，保持外键检查开启。表级历史水位和样例行均不迁入。
@@ -1468,12 +1954,13 @@ CREATE TABLE `iot_sip_online_outbox` (
 ) ENGINE = InnoDB CHARACTER SET = utf8 COLLATE = utf8_general_ci;
     END IF;
 
+    CALL fb300_ai('create');
     CALL fb300_guards('install', TRUE, v_external);
-    CALL fb300_guards('verify', TRUE, v_external);
+    CALL fb300_check_shape(FALSE, TRUE, v_external);
     IF (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()
-          AND table_type = 'BASE TABLE' AND engine = 'InnoDB') <> 70 + v_external
+          AND table_type = 'BASE TABLE' AND engine = 'InnoDB') <> 74 + v_external
        OR (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE()) <>
-          874 + 12 * v_external + IF(VERSION() LIKE '5.7.%', 1 + 2 * v_external, 0)
+          923 + 14 * v_external
        OR (SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE()) <> 5 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'STOP: verify physical schema and enforced constraints';
     END IF;
@@ -1722,13 +2209,14 @@ CREATE TABLE `iot_sip_online_outbox` (
     ('sys.account.captchaEnabled', '账号自助-验证码开关', @fb_captcha, 'Y'),
     ('sys.account.registerUser', '账号自助-是否开启用户注册功能', @fb_registration, 'Y');
 
+    CALL fb300_ai('seed');
     IF (SELECT COUNT(*) FROM app_language) <> 2
        OR (SELECT COUNT(*) FROM sys_dict_type) <> 23
        OR (SELECT COUNT(*) FROM sys_dict_type_translate) <> 23
        OR (SELECT COUNT(*) FROM sys_dict_data) <> 83
        OR (SELECT COUNT(*) FROM sys_dict_data_translate) <> 83
-       OR (SELECT COUNT(*) FROM sys_menu) <> 18
-       OR (SELECT COUNT(*) FROM sys_menu_translate) <> 18
+       OR (SELECT COUNT(*) FROM sys_menu) <> 33
+       OR (SELECT COUNT(*) FROM sys_menu_translate) <> 33
        OR (SELECT COUNT(*) FROM sys_config) <> 2
        OR (SELECT COUNT(*) FROM sys_user) <> 0
        OR (SELECT COUNT(*) FROM sys_user_role) <> 0
@@ -1750,7 +2238,13 @@ CREATE TABLE `iot_sip_online_outbox` (
 END$$
 DELIMITER ;
 
+SET SESSION sql_mode = @fb300_old_mode;
 CALL fb300_install_empty();
 DROP PROCEDURE fb300_install_empty;
+DROP PROCEDURE fb300_ai;
+DROP PROCEDURE fb300_check_shape;
 DROP PROCEDURE fb300_guards;
 DROP PROCEDURE fb300_server;
+SET SESSION group_concat_max_len = CAST(@fb300_old_length AS UNSIGNED);
+SET @fb300_released = RELEASE_LOCK(@fb300_lock);
+SET @fb300_database = NULL, @fb300_lock = NULL, @fb300_acquired = NULL, @fb300_old_length = NULL, @fb300_old_mode = NULL;
