@@ -197,10 +197,20 @@ class AiServiceTest {
         assertTrue(AiProviderMapper.class.getMethod("lockCatalog").getAnnotation(Select.class).value()[0].endsWith("FOR UPDATE"));
     }
 
-    @Test void requestsAllowOnlyThreeFieldsAndEachRouteChecksPermission() throws Exception {
+    @Test void requestsAllowOnlyWhitelistedFieldsAndEachRouteChecksPermission() throws Exception {
         var body=json.createObjectNode().put("requestId",sample.request()).put("message",FIRST);
         assertEquals(FIRST,AiChatSendRequest.parse(body).message());
-        for(String name:List.of("userId","tools","endpoint","system","modelId","role"))
+        assertNull(AiChatSendRequest.parse(body).modelId());
+        assertFalse(json.valueToTree(AiChatSendRequest.parse(body)).has("modelId"));
+        for (long id : List.of(1L, 9007199254740993L, Long.MAX_VALUE)) {
+            var selected = AiChatSendRequest.parse(body.deepCopy().put("modelId", Long.toString(id)));
+            assertEquals(id, selected.modelId());
+            assertEquals(Long.toString(id), json.valueToTree(selected).path("modelId").textValue());
+        }
+        for (String id : List.of("", "0", "01", "-1", "+1", "1.1", " 1", "１２", "9223372036854775808"))
+            assertSame(AiProblem.INVALID, assertThrows(AiProblem.class,
+                () -> AiChatSendRequest.parse(body.deepCopy().put("modelId", id))));
+        for(String name:List.of("userId","tools","endpoint","system","providerId","role"))
             assertThrows(AiProblem.class,()->AiChatSendRequest.parse(body.deepCopy().put(name,"invalid")));
         assertThrows(AiProblem.class,()->AiChatSendRequest.parse(body.deepCopy().put("message"," ")));
         assertThrows(AiProblem.class,()->AiChatSendRequest.parse(body.deepCopy().put("sessionId","1")));

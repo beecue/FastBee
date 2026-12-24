@@ -10,6 +10,7 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import cn.dev33.satoken.annotation.SaCheckPermission;
+import cn.dev33.satoken.stp.StpUtil;
 import com.fastbee.ai.domain.vo.AiResponses;
 import com.fastbee.common.utils.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,7 +38,7 @@ public class AiChatController {
     /**
      * 校验协议和请求后以当前用户发起一轮生成，关闭代理缓冲及缓存。
      * @param protocol 固定为 agui-v1
-     * @param body 仅允许当前问题、请求标识和可选会话标识
+     * @param body 当前问题、请求标识、可选本人会话标识和可选本轮模型
      * @param response 写入流式响应头
      * @return 当前轮的单向事件流
      * @throws AiProblem 协议错误、会话不可用或资源不足时在建流前拒绝
@@ -46,7 +47,8 @@ public class AiChatController {
                  produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @SaCheckPermission("ai:chat:add")
     @Operation(summary = "发送本轮问题并接收文本增量",
-        description = "需要 ai:chat:add 权限。首问省略 sessionId，续聊使用原 threadId。每轮使用新的 requestId，禁止自动重发。",
+        description = "需要 ai:chat:add 权限。首问省略 sessionId，续聊使用原 threadId。"
+            + "指定 modelId 时另需 ai:model:list 权限，仅影响本轮，不修改默认配置。每轮使用新的 requestId，禁止自动重发。",
         security = @SecurityRequirement(name = "Authorization"),
         parameters = @Parameter(name = "language", in = ParameterIn.HEADER, description = "提示语言，如 zh-CN 或 en-US",
             schema = @Schema(type = "string")))
@@ -67,6 +69,8 @@ public class AiChatController {
         @RequestBody JsonNode body, HttpServletResponse response) {
         if (!"agui-v1".equals(protocol)) throw AiProblem.INVALID;
         AiChatSendRequest ask = AiChatSendRequest.parse(body);
+        // 在限流、查询和建流前校验显式选模权限，未指定时仍只需对话权限。
+        if (ask.modelId() != null) StpUtil.checkPermission("ai:model:list");
         response.setHeader("Cache-Control", "no-store, no-transform");
         response.setHeader("X-Accel-Buffering", "no");
         return streams.open(SecurityUtils.getUserId(), LocaleContextHolder.getLocale(), ask);

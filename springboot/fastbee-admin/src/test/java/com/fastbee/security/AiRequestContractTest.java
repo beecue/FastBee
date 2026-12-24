@@ -11,7 +11,9 @@ import com.fastbee.ai.service.impl.*;
 import com.fastbee.ai.support.AiExceptionHandler;
 import com.fastbee.ai.support.AiKeys;
 import com.fastbee.common.core.domain.model.LoginUser;
+import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.common.utils.SecurityUtils;
+import com.fastbee.framework.interceptor.SessionPermissionInterceptor;
 import com.fastbee.framework.config.ApplicationConfig;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,6 +22,7 @@ import java.math.BigDecimal;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.http.MediaType;
@@ -161,6 +164,40 @@ public class AiRequestContractTest {
         verify(chat, times(2)).open(eq(7L), any(), eq(new AiChatSendRequest(REQUEST, null, "测试")));
         verify(chat).open(eq(7L), any(), eq(new AiChatSendRequest(REQUEST, SESSION, "测试")));
         verifyNoMoreInteractions(chat);
+    }
+
+    @Test public void choosingModelRequiresBothPermissionsAndAnExactDecimalString() throws Exception {
+        var input = json.createObjectNode().put("requestId", REQUEST).put("message", "选模测试");
+        var selected = input.deepCopy().put("modelId", Long.toString(ID));
+        mvc = MockMvcBuilders.standaloneSetup(new AiChatController(chat))
+            .addInterceptors(new SessionPermissionInterceptor())
+            .setControllerAdvice(new AiExceptionHandler()).build();
+        when(chat.open(eq(7L), any(Locale.class), any())).thenAnswer(call -> {
+            var emitter = new SseEmitter();
+            emitter.complete();
+            return emitter;
+        });
+        try (var messages = mockStatic(MessageUtils.class)) {
+            messages.when(() -> MessageUtils.message("security.forbidden")).thenReturn("无权访问");
+            login.setPermissions(Set.of("ai:chat:add"));
+            TestSaToken.bind(login);
+            assertEquals(403, response(send(selected)).path("code").asInt());
+            login.setPermissions(Set.of("ai:model:list"));
+            assertEquals(403, response(send(selected)).path("code").asInt());
+            verifyNoInteractions(chat);
+
+            login.setPermissions(Set.of("ai:chat:add"));
+            assertTrue(mvc.perform(send(input)).andReturn().getRequest().isAsyncStarted());
+            login.setPermissions(Set.of("ai:chat:add", "ai:model:list"));
+            rejected("INVALID", response(send(input.deepCopy().put("modelId", ID))));
+            rejected("INVALID", response(send(input.deepCopy().putNull("modelId"))));
+            assertTrue(mvc.perform(send(selected)).andReturn().getRequest().isAsyncStarted());
+            verify(chat).open(eq(7L), any(), eq(new AiChatSendRequest(REQUEST, null, "选模测试")));
+            verify(chat).open(eq(7L), any(), eq(new AiChatSendRequest(REQUEST, null, "选模测试", ID)));
+            verifyNoMoreInteractions(chat);
+        } finally {
+            TestSaToken.clear();
+        }
     }
 
     @Test public void messageDetailPreservesExplicitNullsAndRejectsInvisibleSessions() throws Exception {

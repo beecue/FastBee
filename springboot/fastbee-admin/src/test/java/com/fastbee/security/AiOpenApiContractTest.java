@@ -88,6 +88,14 @@ public class AiOpenApiContractTest {
         assertEquals(Set.of("string", "null"), values(chat.at("/properties/sessionId/type")));
         assertEquals("uuid", chat.at("/properties/sessionId/format").asText());
         assertFalse("".matches(chat.at("/properties/sessionId/pattern").asText()));
+        var selected = chat.at("/properties/modelId");
+        assertEquals("string", selected.path("type").asText());
+        assertTrue(selected.path("description").asText().contains("ai:model:list"));
+        var positive = java.util.regex.Pattern.compile(selected.path("pattern").asText());
+        for (String valid : List.of("1", "9007199254740993", Long.toString(Long.MAX_VALUE)))
+            assertTrue(valid, positive.matcher(valid).matches());
+        for (String invalid : List.of("0", "01", "-1", "1.5", "9223372036854775808"))
+            assertFalse(invalid, positive.matcher(invalid).matches());
         var message = schemas.path("AiChatMessageVO");
         assertEquals(Set.of("string", "null"), values(message.at("/properties/errorCode/type")));
         for (String key : List.of("elapsedMs", "inputTokens", "outputTokens")) {
@@ -165,7 +173,7 @@ public class AiOpenApiContractTest {
             assertTrue(events.toString().contains("RUN_ERROR") && events.toString().contains("RUN_FINISHED"));
             verifyFieldContracts(doc);
             var schemas = doc.at("/components/schemas");
-            assertEquals(Set.of("requestId", "sessionId", "message"), names(schemas.at("/AiChatSendRequest/properties")));
+            assertEquals(Set.of("requestId", "sessionId", "message", "modelId"), names(schemas.at("/AiChatSendRequest/properties")));
             assertTrue(schemas.at("/AiProviderRequest/properties/apiKey/writeOnly").asBoolean());
             assertEquals("string", schemas.at("/AiChatMessageVO/properties/messageId/type").asText());
             for (String key : names(schemas)) {

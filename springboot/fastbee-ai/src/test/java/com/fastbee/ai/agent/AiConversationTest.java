@@ -2,6 +2,8 @@ package com.fastbee.ai.agent;
 
 import com.fastbee.ai.controller.AiChatController;
 import com.fastbee.ai.domain.AiChatSession;
+import com.fastbee.ai.domain.AiModel;
+import com.fastbee.ai.domain.AiProvider;
 import com.fastbee.ai.domain.dto.AiChatSendRequest;
 import com.fastbee.ai.mapper.*;
 import com.fastbee.ai.service.*;
@@ -9,6 +11,7 @@ import com.fastbee.ai.support.*;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.model.*;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -141,6 +144,40 @@ class AiConversationTest {
             assertEquals(List.of(TextAgent.PROMPT, FIRST, "已知频率", NEXT),
                 calls.getFirst().stream().map(Msg::getTextContent).toList(), scenario);
         }
+    }
+
+    @Test void chosenModelAndProviderAreReservedForOneTurnWithoutReconfiguringDefault() {
+        var chosen = new AiModel(8, 9, "custom", "Custom", 4096, 512, BigDecimal.ONE, BigDecimal.ONE, true, false);
+        var provider = new AiProvider(9, "other", "Other", "OPENAI", "https://example.org/v1", true, "");
+        when(models.model(8)).thenReturn(chosen);
+        when(providers.provider(9)).thenReturn(provider);
+        when(sessions.lock(7, id)).thenReturn(new AiChatSession(id, FIRST, "SUCCESS", 1, null));
+        when(sessions.advance(7, id)).thenReturn(1);
+        var prior = List.of(new AiChatTurn(FIRST, "已知频率"));
+        when(messages.history(7, id)).thenReturn(prior);
+
+        var run = service.begin(7, new AiChatSendRequest(sample.request(), id, NEXT, 8L));
+        assertEquals(chosen, run.model());
+        assertEquals(provider, run.provider());
+        assertEquals(prior, run.history());
+        verify(messages).reserve(argThat(row -> row.model().equals(chosen) && row.provider().equals(provider)));
+        verify(models).model(8);
+        verifyNoMoreInteractions(models);
+        assertEquals(1, transactions.commits);
+    }
+
+    @Test void unavailableSelectionCannotFallBackOrReserveATurn() {
+        var ask = new AiChatSendRequest(sample.request(), null, FIRST, 8L);
+        var disabled = new AiModel(8, 9, "custom", "Custom", 4096, 512, BigDecimal.ONE, BigDecimal.ONE, false, false);
+        var enabled = new AiModel(8, 9, "custom", "Custom", 4096, 512, BigDecimal.ONE, BigDecimal.ONE, true, false);
+        when(models.model(8)).thenReturn(null, disabled, enabled);
+        when(providers.provider(9)).thenReturn(new AiProvider(9, "other", "Other", "OPENAI", "https://example.org/v1", false, ""));
+        for (var problem : List.of(AiProblem.MISSING, AiProblem.MISSING, AiProblem.DISABLED))
+            assertSame(problem, assertThrows(AiProblem.class, () -> service.begin(7, ask)));
+        verify(models, never()).active();
+        verifyNoInteractions(sessions);
+        verify(messages, never()).reserve(any());
+        assertEquals(3, transactions.rollbacks);
     }
 
     @Test void runningDuplicateDeletedAndForeignRequestsRollBackBeforeGeneration() {

@@ -76,8 +76,9 @@ public class AiChatSessionServiceImpl implements IAiChatSessionService {
         // 续聊先锁会话再做任何普通查询。若上一轮刚提交，首次一致性读必须看到该轮完整问答。
         int turn = fresh ? 1 : lockAvailable(user, session).turnNo() + 1;
         if (messages.seen(user, ask.requestId()) != 0) throw REPLAY;
-        AiModel model = models.active();
-        if (model == null) throw DEFAULT;
+        // 显式选模不回退。后续历史裁剪、消息预占和模型调用共用同一份配置。
+        AiModel model = ask.modelId() == null ? models.active() : models.model(ask.modelId());
+        if (model == null || !model.enabled()) throw ask.modelId() == null ? DEFAULT : MISSING;
         AiCatalogChecks.validate(model);
         AiProvider provider = providers.provider(model.providerId());
         if (provider == null || !provider.enabled()) throw DISABLED;
