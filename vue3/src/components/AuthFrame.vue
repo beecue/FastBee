@@ -128,7 +128,7 @@ function shown(key: 'document' | 'website' | 'copyRight') {
   flex-direction: column;
   min-height: 100vh;
   min-height: 100dvh;
-  padding: 32px 6.3vw 24px 3vw;
+  padding: 32px 3vw 24px;
   color: var(--auth-ink);
   background:
     linear-gradient(var(--auth-grid) 1px, transparent 1px) center / 96px 96px,
@@ -140,14 +140,12 @@ function shown(key: 'document' | 'website' | 'copyRight') {
   .auth-layout {
     flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 620px) clamp(386px, 29.35vw, 444px);
+    grid-template-columns: minmax(0, 620px) clamp(386px, 31.25%, 444px);
     align-items: center;
-    justify-content: space-between;
-    gap: clamp(36px, 6vw, 100px);
-    width: min(100%, 1500px);
-    margin-inline: auto;
+    justify-content: center;
+    gap: clamp(28px, 21.25% - 190px, 152px);
   }
-  .auth-intro { align-self: start; min-width: 0; }
+  .auth-intro { min-width: 0; }
   .auth-brand {
     display: inline-flex;
     align-items: center;
@@ -271,14 +269,16 @@ function shown(key: 'document' | 'website' | 'copyRight') {
   .el-checkbox__label { line-height: 1.5; }
   .captcha-row { display: flex; width: 100%; gap: 8px; }
   .captcha-button {
-    flex: 0 0 min(86px, 38%);
+    /* 两种验证码均为 160 × 60。图片不参与行高计算，按钮与左侧输入框等高。 */
+    position: relative;
+    flex: 0 0 min(calc(var(--auth-field) * 8 / 3 + 2px), 42%);
     padding: 0;
     border: 1px solid var(--auth-line);
     border-radius: 7px;
     cursor: pointer;
     color: var(--auth-accent);
     background: var(--el-bg-color);
-    img { display: block; width: 100%; height: calc(var(--auth-field) - 2px); border-radius: 6px; object-fit: contain; }
+    img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6px; }
   }
   .el-alert {
     margin-bottom: var(--auth-space);
@@ -353,7 +353,7 @@ function shown(key: 'document' | 'website' | 'copyRight') {
   .site-links a + a::before { content: ''; width: 1px; height: 14px; margin-inline-end: 16px; background: var(--auth-line); }
   .auth-panel a:hover, footer a:hover { text-decoration: underline; text-underline-offset: 3px; }
   footer {
-    margin: 12px 0 0 3.3vw;
+    margin-top: 12px;
     font-size: 11px;
     line-height: 20px;
     color: var(--auth-muted);
@@ -388,13 +388,25 @@ html.dark .auth-page {
   .auth-scene { filter: saturate(1.15) brightness(.94); }
 }
 
+body:has(.auth-page) .el-select__popper .el-select-dropdown__item { padding-inline: 16px; }
+
+/* 以 1366 × 768 为桌面基准。只缩放内容，保留页面的自然滚动和下拉浮层的定位坐标。 */
+.auth-page .auth-layout, .auth-page footer, body:has(.auth-page) .el-select__popper .el-select-dropdown {
+  @supports (zoom: calc(100vh / 768px)) {
+    --auth-scale: clamp(1, min(100vw / 1366px, 100vh / 768px), 2.8);
+    zoom: var(--auth-scale);
+  }
+  @supports not (zoom: calc(100vh / 768px)) {
+    @each $scale in 1.1, 1.2, 1.3, 1.4, 1.5, 1.65, 1.85, 2, 2.25, 2.5, 2.8 {
+      @media (min-width: 1366px * $scale) and (min-height: 768px * $scale) { zoom: $scale; }
+    }
+  }
+}
+
 @media (max-width: 1110px) {
   .auth-page {
-    padding-inline: 3vw;
-    .auth-layout { gap: 28px; }
     .auth-features li { gap: 7px; padding-inline: 8px; }
     .auth-feature-icon { width: 28px; height: 28px; }
-    footer { margin-inline-start: 0; }
   }
 }
 @media (max-height: 675px) {
@@ -409,8 +421,7 @@ html.dark .auth-page {
   .auth-page {
     --auth-field: 44px;
     padding: 20px 16px 12px;
-    .auth-layout { display: flex; flex-direction: column; justify-content: center; gap: 20px; width: min(100%, 436px); }
-    .auth-intro { align-self: center; }
+    .auth-layout { display: flex; flex-direction: column; gap: 20px; width: min(100%, 436px); margin-inline: auto; }
     .auth-copy, .auth-features, .auth-scene { display: none; }
     .auth-panel { padding: 20px clamp(16px, 5vw, 32px) 14px; width: 100%; border-radius: 16px; }
     .auth-tools { margin-bottom: 16px; }
