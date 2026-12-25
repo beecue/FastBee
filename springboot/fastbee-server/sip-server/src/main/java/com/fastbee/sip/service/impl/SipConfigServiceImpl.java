@@ -2,15 +2,23 @@ package com.fastbee.sip.service.impl;
 
 import com.fastbee.common.constant.FastBeeConstant;
 import com.fastbee.common.core.redis.RedisCache;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.DateUtils;
+import com.fastbee.common.utils.MessageUtils;
+import com.fastbee.common.utils.SecurityUtils;
 import com.fastbee.iot.domain.Device;
 import com.fastbee.iot.mapper.DeviceMapper;
+import com.fastbee.iot.security.IotCredentialAccess;
 import com.fastbee.sip.conf.SysSipConfig;
 import com.fastbee.sip.domain.SipConfig;
 import com.fastbee.sip.mapper.SipConfigMapper;
+import com.fastbee.sip.mapper.SipDeviceChannelMapper;
 import com.fastbee.sip.service.ISipConfigService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -24,6 +32,9 @@ import java.util.List;
 public class SipConfigServiceImpl implements ISipConfigService {
     @Autowired
     private SipConfigMapper sipConfigMapper;
+
+    @Autowired
+    private SipDeviceChannelMapper sipDeviceChannelMapper;
 
     @Autowired
     private DeviceMapper deviceMapper;
@@ -80,14 +91,14 @@ public class SipConfigServiceImpl implements ISipConfigService {
         return sipConfig;
     }
 
-    /**
-     * 查询产品下第一条sip系统配置
-     *
-     * @return sip系统配置
-     */
+    /** 历史冲突不能任选一行作为管理端或终端鉴权的配置。 */
     @Override
     public SipConfig selectSipConfigByProductId(Long productId) {
-        return sipConfigMapper.selectSipConfigByProductId(productId);
+        List<SipConfig> rows = sipConfigMapper.selectProductConfigs(productId);
+        if (rows.size() > 1) {
+            throw new ServiceException(MessageUtils.message("sip.config.conflict"));
+        }
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
 
@@ -95,7 +106,7 @@ public class SipConfigServiceImpl implements ISipConfigService {
     public SipConfig selectSipConfigBydeviceSipId(String deviceSipId) {
         Device device = deviceMapper.selectDeviceBySerialNumber(deviceSipId);
         if (device != null) {
-            return sipConfigMapper.selectSipConfigByProductId(device.getProductId());
+            return selectSipConfigByProductId(device.getProductId());
         } else {
             return this.GetDefaultSipConfig();
         }
@@ -108,13 +119,9 @@ public class SipConfigServiceImpl implements ISipConfigService {
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int insertSipConfig(SipConfig sipConfig) {
-        sipConfig.setCreateTime(DateUtils.getNowDate());
-        if (sipConfig.getIsdefault() != null && sipConfig.getIsdefault() == 1) {
-            sipConfigMapper.resetDefaultSipConfig();
-            updateDefaultSipConfig(sipConfig);
-        }
-        return sipConfigMapper.insertSipConfig(sipConfig);
+        return saveProductConfig(sipConfig, false);
     }
 
     /**
@@ -124,13 +131,60 @@ public class SipConfigServiceImpl implements ISipConfigService {
      * @return 结果
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int updateSipConfig(SipConfig sipConfig) {
-        sipConfig.setUpdateTime(DateUtils.getNowDate());
-        if (sipConfig.getIsdefault() != null && sipConfig.getIsdefault() == 1) {
-            sipConfigMapper.resetDefaultSipConfig();
-            updateDefaultSipConfig(sipConfig);
+        return saveProductConfig(sipConfig, true);
+    }
+
+    private int saveProductConfig(SipConfig input, boolean editing) {
+        if (input == null || editing && input.getId() == null) {
+            throw new ServiceException(MessageUtils.message("operate.fail"));
         }
-        return sipConfigMapper.updateSipConfig(sipConfig);
+        // 兼容仅带配置主键的局部编辑，不允许借编辑把另一产品的配置移入本产品。
+        Long productId = input.getProductId();
+        if (editing && productId == null) {
+            productId = sipConfigMapper.selectConfigProductId(input.getId());
+        }
+        // 产品行在首次保存配置时也存在。并发创建必须先锁同一行，再判断是否已有配置。
+        var product = productId == null ? null : sipDeviceChannelMapper.lockVideoProduct(productId);
+        if (product == null || !Integer.valueOf(3).equals(product.getDeviceType())
+                || "2".equals(product.getDelFlag())
+                || !IotCredentialAccess.canManageProduct(SecurityUtils.getLoginUser().getUser(), product)) {
+            throw new ServiceException(MessageUtils.message("operate.fail"));
+        }
+        SipConfig existing = selectSipConfigByProductId(productId);
+        if (editing ? existing == null || !input.getId().equals(existing.getId()) : existing != null) {
+            throw new ServiceException(MessageUtils.message("sip.config.conflict"));
+        }
+        input.setProductId(productId);
+        input.setProductName(product.getProductName());
+        if (editing) {
+            input.setUpdateTime(DateUtils.getNowDate());
+        } else {
+            input.setCreateTime(DateUtils.getNowDate());
+        }
+        boolean makeDefault = Integer.valueOf(1).equals(input.getIsdefault());
+        if (makeDefault) {
+            sipConfigMapper.resetDefaultSipConfig();
+        }
+        int rows = editing ? sipConfigMapper.updateSipConfig(input) : sipConfigMapper.insertSipConfig(input);
+        if (rows != 1) {
+            throw new ServiceException(MessageUtils.message("operate.fail"));
+        }
+        if (makeDefault) {
+            // 回滚时保留原默认配置。局部编辑从库内取齐字段，再更新缓存。
+            SipConfig saved = selectSipConfigByProductId(productId);
+            if (saved == null || saved.getEnabled() == null) {
+                throw new ServiceException(MessageUtils.message("operate.fail"));
+            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    updateDefaultSipConfig(saved);
+                }
+            });
+        }
+        return rows;
     }
 
     @Override

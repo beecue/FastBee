@@ -4,6 +4,7 @@ import com.fastbee.common.core.domain.AjaxResult;
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.common.core.redis.RedisCache;
 import com.fastbee.common.core.redis.RedisKeyBuilder;
+import com.fastbee.common.exception.ServiceException;
 import com.fastbee.common.utils.DateUtils;
 import com.fastbee.common.utils.MessageUtils;
 import com.fastbee.iot.domain.Product;
@@ -23,6 +24,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.util.List;
 
@@ -37,6 +39,7 @@ import static com.fastbee.common.utils.SecurityUtils.getLoginUser;
 @Service
 public class ProductServiceImpl implements IProductService
 {
+    private static final int MAX_PRODUCT_ID_ATTEMPTS = 16;
 
     @Autowired
     private ThingsModelServiceImpl thingsModelService;
@@ -134,7 +137,7 @@ public class ProductServiceImpl implements IProductService
         product.setTenantId(user.getUserId());
         product.setTenantName(user.getUserName());
         product.setCreateTime(DateUtils.getNowDate());
-        productMapper.insertProduct(product);
+        insertWithUnusedProductId(product);
         /*如果产品属于modbus协议（云端轮询）需要记录变量模板与产品关系*/
         if (product.getTemplateId()!= null){
 
@@ -148,6 +151,28 @@ public class ProductServiceImpl implements IProductService
             thingsModelService.importByTemplateIds(input);
         }
         return product;
+    }
+
+    /**
+     * 手工创建和联合导入共用数据库自增编号。遇到历史 SIP 引用时，只撤销本次试插，
+     * 保留外层导入事务和旧数据。连续冲突达到上限或取号失败时交由事务整体回滚。
+     */
+    private void insertWithUnusedProductId(Product product) {
+        var transaction = TransactionAspectSupport.currentTransactionStatus();
+        Object start = transaction.createSavepoint();
+        for (int attempt = 0; attempt < MAX_PRODUCT_ID_ATTEMPTS; attempt++) {
+            product.setProductId(null);
+            if (productMapper.insertProduct(product) != 1 || product.getProductId() == null || product.getProductId() <= 0) {
+                throw new ServiceException(MessageUtils.message("operate.fail"));
+            }
+            if (!productMapper.hasSipReference(product.getProductId())) {
+                transaction.releaseSavepoint(start);
+                return;
+            }
+            transaction.rollbackToSavepoint(start);
+        }
+        product.setProductId(null);
+        throw new ServiceException(MessageUtils.message("product.id.sip.conflict"));
     }
 
     /**

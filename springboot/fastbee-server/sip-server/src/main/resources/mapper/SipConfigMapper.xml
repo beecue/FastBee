@@ -63,15 +63,16 @@
         </where>
     </select>
 
-    <select id="selectSipConfigByProductId" parameterType="Long" resultMap="SipConfigResult">
+    <select id="selectProductConfigs" parameterType="Long" resultMap="SipConfigResult" useCache="false">
         <include refid="selectSipConfigVo"/>
         where product_id = #{productId}
+        limit 2
     </select>
 
-    <select id="selectSipConfigByproductId" parameterType="Long" resultMap="SipConfigResult">
-        <include refid="selectSipConfigVo"/>
-        where product_id = #{productId}
+    <select id="selectConfigProductId" parameterType="Long" resultType="Long">
+        select product_id from sip_config where id = #{id}
     </select>
+
     <insert id="insertSipConfig" parameterType="SipConfig" useGeneratedKeys="true" keyProperty="id">
         insert into sip_config
         <trim prefix="(" suffix=")" suffixOverrides=",">
@@ -115,7 +116,6 @@
     <update id="updateSipConfig" parameterType="SipConfig">
         update sip_config
         <trim prefix="SET" suffixOverrides=",">
-            <if test="productId != null">product_id = #{productId},</if>
             <if test="productName != null and productName != ''">product_name = #{productName},</if>
             <if test="enabled != null">enabled = #{enabled},</if>
             <if test="isdefault != null">isdefault = #{isdefault},</if>
@@ -132,7 +132,7 @@
             <if test="updateTime != null">update_time = #{updateTime},</if>
             <if test="remark != null">remark = #{remark},</if>
         </trim>
-        where id = #{id}
+        where id = #{id} and product_id = #{productId}
     </update>
 
     <update id="resetDefaultSipConfig">

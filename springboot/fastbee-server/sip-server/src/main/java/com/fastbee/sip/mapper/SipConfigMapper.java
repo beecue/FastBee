@@ -14,12 +14,11 @@ import java.util.List;
 @Repository
 public interface SipConfigMapper
 {
-    /**
-     * 查询产品下第一条sip系统配置
-     *
-     * @return sip系统配置
-     */
-    public SipConfig selectSipConfigByProductId(Long productId);
+    /** 最多读取两条，用于区分缺省、唯一和历史冲突。 */
+    List<SipConfig> selectProductConfigs(Long productId);
+
+    Long selectConfigProductId(Long id);
+
     /**
      * 查询sip系统配置列表
      *

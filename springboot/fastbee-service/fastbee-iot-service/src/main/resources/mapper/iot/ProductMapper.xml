@@ -133,6 +133,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
          </trim>
     </insert>
 
+    <!-- 保留所有历史记录，包括逻辑删除行。产品表自身的自增序列看不到这些编号。 -->
+    <select id="hasSipReference" resultType="boolean" useCache="false">
+        select exists (select 1 from sip_config where product_id = #{productId})
+            or exists (select 1 from sip_device_channel where product_id = #{productId})
+            or exists (select 1 from sip_device where product_id = #{productId})
+    </select>
+
     <update id="updateProduct" parameterType="com.fastbee.iot.domain.Product">
         update iot_product
         <trim prefix="SET" suffixOverrides=",">

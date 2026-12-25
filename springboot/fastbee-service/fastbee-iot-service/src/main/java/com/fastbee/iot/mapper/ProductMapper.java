@@ -51,6 +51,9 @@ public interface ProductMapper
      */
     public int insertProduct(Product product);
 
+    /** 历史监控数据可能保留了已不存在的产品编号。 */
+    boolean hasSipReference(@Param("productId") Long productId);
+
     /**
      * 修改产品
      *
