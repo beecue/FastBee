@@ -4,7 +4,9 @@ English | [简体中文](./README.md)
 
 ---
 
-#### Disclaimer and Notice: This project is for personal learning and use only. Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
+#### Security Notice
+
+Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
 
 <br /><br />
 
@@ -85,7 +87,10 @@ FastBee integrates device management, data monitoring, and multi-end application
 
 ### 5. More Information
 
-1. **Commercial License**: The open-source edition is licensed under Apache-2.0. Commercial use is permitted.
+1. **Licensing and Commercial Use**
+   - The **Community Edition** is licensed under [Apache-2.0](./LICENSE). You may use it commercially if you comply with the license and retain the applicable copyright and license notices.
+   - The **Professional Edition** and **Cluster Edition** are closed-source commercial products. Each requires a commercial license for that edition.
+   - The **FastBee-ESP32 firmware** is licensed separately under AGPLv3, which permits [commercial use](https://www.fastbee.cn/doc/device/v2/dev/commercial-license.html) subject to its terms.
 2. **Online Demo**: [Commercial version demo](https://iot.fastbee.cn/) (open-source version currently supports MQTT protocol only).
 3. **Documentation**: [https://fastbee.cn/doc/](https://fastbee.cn/doc/)
 4. **QQ Groups**: 720136372, 946029159, 1073236354
