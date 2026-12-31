@@ -4,7 +4,9 @@ English | [简体中文](./README.md)
 
 ---
 
-#### Disclaimer and Notice: This project is for personal learning and use only. Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
+#### Security Notice
+
+Please comply with cybersecurity regulations, update source code in time to fix vulnerabilities, strengthen server protection, and prevent security incidents. [Reference for vertical privilege escalation fix >>](https://fastbee.cn/doc/relate/bug.html)
 
 <br /><br />
 
@@ -35,7 +37,7 @@ FastBee integrates device management, data monitoring, and multi-end application
 | Clients | The existing Web entry, mobile apps, mini program and H5 remain in place. The 3.0.0 console awaits release approval. |
 | One-Click Deployment | Docker containerized deployment is recommended for [quick setup](https://fastbee.cn/doc/install/docker.html) |
 
-[![](https://gitee.com/beecue/fastbee-sdk/raw/master/Arduino/FastBeeEsp32/device.png)](https://gitee.com/beecue/FastBee-Arduino)
+[![](https://gitee.com/beecue/fastbee-sdk/raw/master/Arduino/FastBeeEsp32/device.png)](https://gitee.com/beecue/fastbee-esp32)
 
 ---
 
@@ -121,7 +123,10 @@ The upgrade preserves role grants and fills missing built-in catalog entries and
 
 ### 5. More Information
 
-1. **Commercial License**: The open-source edition is licensed under Apache-2.0. Commercial use is permitted.
+1. **Licensing and Commercial Use**
+   - The **Community Edition** is licensed under [Apache-2.0](./LICENSE). You may use it commercially if you comply with the license and retain the applicable copyright and license notices.
+   - The **Professional Edition** and **Cluster Edition** are closed-source commercial products. Each requires a commercial license for that edition.
+   - The **FastBee-ESP32 firmware** is licensed separately under AGPLv3, which permits [commercial use](https://www.fastbee.cn/doc/device/v2/dev/commercial-license.html) subject to its terms.
 2. **Online Demo**: [Commercial version demo](https://iot.fastbee.cn/) (open-source version currently supports MQTT protocol only).
 3. **Documentation**: [https://fastbee.cn/doc/](https://fastbee.cn/doc/)
 4. **QQ Groups**: 720136372, 946029159, 1073236354

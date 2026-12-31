@@ -30,7 +30,7 @@ FastBee 集设备管理、数据监控、多端应用于一体，支持[一键�
 | 一键部署    | 推荐使用 Docker 容器化部署，支持[快速搭建](https://fastbee.cn/doc/install/docker.html)完整环境 |
 
 
-[![](https://gitee.com/beecue/fastbee-sdk/raw/master/Arduino/FastBeeEsp32/device.png)](https://gitee.com/beecue/FastBee-Arduino)
+[![](https://gitee.com/beecue/fastbee-sdk/raw/master/Arduino/FastBeeEsp32/device.png)](https://gitee.com/beecue/fastbee-esp32)
 
 ---
 
@@ -117,7 +117,10 @@ FastBee 集设备管理、数据监控、多端应用于一体，支持[一键�
 
 ### 五、其他
 
-1. **商用授权**：开源版本采用 Apache-2.0 协议，可直接商用。
+1. **商用授权**
+   - **社区版**采用 [Apache-2.0](./LICENSE) 协议，允许商用。使用时须遵守协议，并保留相关版权和许可声明。
+   - **专业版**和**集群版**均为闭源商业版本，使用时须取得相应版本的商业授权。
+   - **FastBee-ESP32 固件**独立采用 AGPLv3 协议，允许在遵守协议的前提下[商用](https://www.fastbee.cn/doc/device/v2/dev/commercial-license.html)。
 2. **在线演示**：[商业版本演示地址](https://iot.fastbee.cn/)（开源版本暂仅支持 MQTT 协议）。
 3. **系统文档**：[https://fastbee.cn/doc/](https://fastbee.cn/doc/)
 4. **QQ 交流群**：720136372、946029159、1073236354
