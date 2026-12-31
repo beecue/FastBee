@@ -137,24 +137,24 @@
                                 </b>
                             </div>
                         </div>
-                        <div style="margin-bottom: 10px">
-                            <div style="width: 70px; font-weight: bold; display: table-cell; padding: 5px 0">
-                                {{ $t('views.index.394840-2') }}
-                            </div>
-                            <div style="line-height: 22px">{{ $t('views.index.394840-3') }}</div>
-                        </div>
-                        <div style="margin: 10px 0">
-                            <div style="width: 70px; font-weight: bold; display: table-cell; padding: 5px 0">
-                                {{ $t('views.index.394840-4') }}
-                            </div>
-                            <div style="line-height: 22px">
+                        <dl class="license-details">
+                            <dt>{{ $t('views.index.394840-2') }}</dt>
+                            <dd>{{ $t('views.index.394840-3') }}</dd>
+                            <dt>{{ $t('views.index.394840-4') }}</dt>
+                            <dd>
                                 {{ $t('views.index.394840-5') }}
-                                <br />
-                                <el-link target="_blank" href="https://fastbee.cn/doc/pages/sponsor">
+                                <el-link target="_blank" href="https://www.fastbee.cn/doc/sponsor/">
                                     {{ $t('views.index.394840-6') }}
                                 </el-link>
-                            </div>
-                        </div>
+                            </dd>
+                            <dt>{{ $t('home.esp32Firmware') }}</dt>
+                            <dd>
+                                {{ $t('home.esp32FirmwareDesc') }}
+                                <el-link target="_blank" href="https://www.fastbee.cn/doc/device/v2/dev/commercial-license.html">
+                                    {{ $t('views.index.394840-6') }}
+                                </el-link>
+                            </dd>
+                        </dl>
                     </div>
                     <div style="padding: 70px 30px 0 20px; font-size: 14px">
                         <div style="float: left; width: 200px">
@@ -224,7 +224,7 @@
                 <a href="https://fastbee.cn/" target="_blank">FastBee</a>
                 |
                 <a href="https://fastbee.cn/" target="_blank">{{ $t('home.fengxinIoT') }}</a>
-                | Apache License
+                | Apache License 2.0
             </span>
             <br />
             <span>
@@ -989,6 +989,20 @@ $shadow-color: rgba(0, 0, 0, 0.1);
     border-radius: 5px;
     // box-shadow: 0 4px 20px $shadow-color;
     // transition: transform 0.3s, box-shadow 0.3s;
+
+    .license-details {
+        margin: 0;
+        line-height: 22px;
+
+        dt {
+            margin-top: 10px;
+            font-weight: bold;
+        }
+
+        dd {
+            margin: 0;
+        }
+    }
 
     .mini-program {
         margin: 8px 0px 35px;

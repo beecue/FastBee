@@ -3,7 +3,7 @@
     "version": "3.8.5",
     "description": "FastBee物联网平台",
     "author": "kerwincui",
-    "license": "AGPL3.0",
+    "license": "Apache-2.0",
     "scripts": {
         "test:security": "node tests/security-regression.cjs",
         "dev": "set NODE_OPTIONS=--openssl-legacy-provider && vue-cli-service serve --open",
