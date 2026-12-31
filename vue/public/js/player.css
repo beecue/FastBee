@@ -89,9 +89,7 @@ body {
 }
 
 .page {
-    background: url('./bg.jpg');
-    background-repeat: no-repeat;
-    background-position: top;
+    background-color: #0d0e1b;
 }
 
 button{
