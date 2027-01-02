@@ -155,15 +155,7 @@ public class SipCmdImpl implements ISipCmd {
                         // 关闭rtp服务器
                         zlmApiUtils.closeRTPServer(mediaInfo, stream);
                         log.warn("closeRTPServer Port:{}", info.getPort());
-                        if (info.isPushing()) {
-                            info.setPushing(false);
-                        }
-                        if (info.isRecording()) {
-                            info.setPushing(false);
-                        }
-                        streamSession.put(info, null);
-                        // 删除会话缓存
-                        streamSession.remove(info.getDeviceId(), info.getChannelId(), stream, info.getSsrc());
+                        streamSession.removeClosed(info);
                         // 删除invite缓存
                         inviteService.removeInviteInfo(info.getType(), info.getDeviceId(), info.getChannelId(), info.getStream());
                     }

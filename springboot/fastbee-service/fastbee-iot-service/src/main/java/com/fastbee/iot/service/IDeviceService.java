@@ -164,6 +164,9 @@ public interface IDeviceService
     /** 仅供已锁定并复核过期的 SIP 设备传播状态，返回原传播影响行数。 */
     int expireSipDevice(Device device);
 
+    /** 主动注销只更新当前注册设备，不传播到同网关的其他设备。 */
+    void unregisterSipDevice(Device device);
+
     /** SIP 应答后核对所读目标。返回成功才可继续目录；与通用网关传播分开。 */
     boolean confirmSipRegistration(Device observed, String ipAddress);
 

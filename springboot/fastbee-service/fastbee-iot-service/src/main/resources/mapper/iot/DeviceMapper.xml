@@ -70,6 +70,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
     </select>
 
     <!-- 仅处理这次注册的设备，不传播到网关下的其他行，也不回填旧定位快照。 -->
+    <update id="markSipOffline">
+        update iot_device set status = 4
+        where device_id = #{before.deviceId} and serial_number = #{before.serialNumber}
+          and product_id = #{before.productId} and tenant_id = #{before.tenantId}
+          and user_id = #{before.userId} and status = 3
+          and (del_flag is null or del_flag = '0')
+    </update>
+
     <update id="markSipOnline">
         update iot_device
         set status = 3

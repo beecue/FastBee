@@ -53,6 +53,9 @@ public interface ISipDeviceChannelService
     public int updateSipDeviceChannel(SipDeviceChannel sipDeviceChannel);
     public int updateSipDeviceChannelStatus(String ChannelId, Integer status);
 
+    /** 已认证、当前代次的 REGISTER Expires=0，仅限同一产品和端点。 */
+    SipOfflineBatch.Outcome unregister(com.fastbee.sip.domain.SipDevice endpoint, Long productId);
+
     /** 每台独立复核并回报设备、通道及事务完成情况。 */
     SipOfflineBatch.Outcome markExpiredChannels(com.fastbee.sip.domain.SipDevice observed, int timeout,
                                                 SipOfflineBatch.Attempt attempt);

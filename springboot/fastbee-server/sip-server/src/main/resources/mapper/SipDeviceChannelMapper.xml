@@ -305,7 +305,7 @@
 
     <select id="lockSipSource" resultType="com.fastbee.sip.domain.SipDevice" useCache="false" flushCache="true">
         select device_id as deviceId, device_sip_id as deviceSipId, product_id as productId,
-               del_flag as delFlag, last_connect_time as lastConnectTime, register_time as registerTime
+               ip, port, del_flag as delFlag, last_connect_time as lastConnectTime, register_time as registerTime
         from sip_device where device_sip_id = #{device} for update
     </select>
 

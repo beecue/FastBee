@@ -483,6 +483,27 @@ public class SipDeviceChannelServiceImpl implements ISipDeviceChannelService {
 
     @Override
     @DSTransactional(rollbackFor = Exception.class)
+    public Outcome unregister(SipDevice endpoint, Long productId) {
+        Attempt attempt = Attempt.beginUnregister();
+        attempt.expect(endpoint != null && validNumber(endpoint.getDeviceSipId()) && positive(productId)
+                && endpoint.getIp() != null && !endpoint.getIp().isBlank()
+                && endpoint.getPort() != null && endpoint.getPort() > 0, Reason.REGISTRATION);
+        String serial = endpoint.getDeviceSipId();
+        Device device = lockBoundDevice(serial, attempt);
+        attempt.expect(productId.equals(device.getProductId()), Reason.PRODUCT);
+        SipDevice source = checkRegistration(device, true, attempt);
+        if (!endpoint.getIp().equals(source.getIp()) || !endpoint.getPort().equals(source.getPort())) {
+            return Outcome.skipped(Skip.REFRESHED);
+        }
+        attempt.expect(device.getStatus() != null && device.getStatus() >= 1 && device.getStatus() <= 4, Reason.DEVICE);
+        if (device.getStatus() <= 2) {
+            return Outcome.skipped(Skip.INACTIVE);
+        }
+        return markOffline(device, sipDeviceChannelMapper.lockOfflineChannels(serial), null, attempt);
+    }
+
+    @Override
+    @DSTransactional(rollbackFor = Exception.class)
     public Outcome markExpiredChannels(SipDevice observed, int timeout, Attempt attempt) {
         attempt.begin();
         attempt.expect(timeout > 0 && observed != null && validNumber(observed.getDeviceSipId())
@@ -518,6 +539,12 @@ public class SipDeviceChannelServiceImpl implements ISipDeviceChannelService {
             return Outcome.skipped(Skip.CURRENT);
         }
 
+        return markOffline(device, locked, cutoff, attempt);
+    }
+
+    // 主动注销已经校验注册代次与端点，无需等待心跳过期。
+    private Outcome markOffline(Device device, List<SipDeviceChannel> locked, Long cutoff, Attempt attempt) {
+        String serial = device.getSerialNumber();
         // 先核完全部现行绑定。删除行不写入，仍参与现行编号的库内冲突检查。
         List<SipDeviceChannel> changes = new ArrayList<>();
         HashSet<String> numbers = new HashSet<>();
@@ -532,7 +559,7 @@ public class SipDeviceChannelServiceImpl implements ISipDeviceChannelService {
             verifyChannel(device, number, row, attempt);
             attempt.expect(row.getStatus() != null && row.getStatus() >= 1 && row.getStatus() <= 4, Reason.CHANNEL);
             if (DeviceChannelStatus.online.getValue().equals(row.getStatus())) {
-                refreshed |= row.getRegisterTime() != null && row.getRegisterTime().getTime() >= cutoff;
+                refreshed |= cutoff != null && row.getRegisterTime() != null && row.getRegisterTime().getTime() >= cutoff;
                 changes.add(row);
             }
         }
@@ -551,7 +578,11 @@ public class SipDeviceChannelServiceImpl implements ISipDeviceChannelService {
         boolean online = device.getStatus() == 3;
         if (online) {
             attempt.checkInterrupt();
-            attempt.expect(deviceService.expireSipDevice(device) > 0, Reason.WRITE_COUNT);
+            if (cutoff == null) {
+                deviceService.unregisterSipDevice(device);
+            } else {
+                attempt.expect(deviceService.expireSipDevice(device) > 0, Reason.WRITE_COUNT);
+            }
         }
         attempt.checkInterrupt();
         return !online && changes.isEmpty() ? Outcome.skipped(Skip.OFFLINE) : new Outcome(online, changes.size(), null);

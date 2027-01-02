@@ -1,6 +1,7 @@
 package com.fastbee.sip.handler.req;
 
 import com.fastbee.common.utils.DateUtils;
+import com.google.common.util.concurrent.Striped;
 import com.fastbee.iot.domain.Device;
 import com.fastbee.iot.service.IDeviceService;
 import com.fastbee.sip.conf.SysSipConfig;
@@ -14,6 +15,7 @@ import com.fastbee.sip.server.MessageInvoker;
 import com.fastbee.sip.service.ISipConfigService;
 import com.fastbee.sip.service.ISipDeviceChannelService;
 import com.fastbee.sip.service.ISipDeviceService;
+import com.fastbee.sip.service.SipOfflineBatch;
 import com.fastbee.sip.util.DigestAuthUtil;
 import gov.nist.javax.sip.address.AddressImpl;
 import gov.nist.javax.sip.address.SipUri;
@@ -22,6 +24,7 @@ import gov.nist.javax.sip.header.SIPDateHeader;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
@@ -34,13 +37,20 @@ import javax.sip.message.Request;
 import javax.sip.message.Response;
 import java.security.NoSuchAlgorithmException;
 import java.text.ParseException;
+import java.time.Duration;
 import java.util.Calendar;
+import java.util.concurrent.locks.Lock;
 import java.util.List;
 import java.util.Locale;
 
 @Slf4j
 @Component
 public class RegisterReqHandler extends ReqAbstractHandler implements InitializingBean, IReqHandler {
+
+    private final Striped<Lock> registrations = Striped.lazyWeakLock(1024);
+
+    @Autowired
+    private StringRedisTemplate registrationCache;
 
     @Autowired
     private ISipDeviceService sipDeviceService;
@@ -67,8 +77,6 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
             log.info("收到注册请求，开始处理");
             Request request = evt.getRequest();
             Response response;
-            // 注册标志  0：未携带授权头或者密码错误  1：注册成功   2：注销成功
-            int registerFlag;
             FromHeader fromHeader = (FromHeader) request.getHeader(FromHeader.NAME);
             AddressImpl address = (AddressImpl) fromHeader.getAddress();
             SipUri uri = (SipUri) address.getURI();
@@ -123,17 +131,12 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
                     rPort = viaHeader.getPort();
                 }
                 SipDevice device = new SipDevice();
-                ;
                 device.setStreamMode("UDP");
                 device.setDeviceSipId(sipId);
                 device.setIp(received);
                 device.setPort(rPort);
                 device.setHostAddress(received.concat(":").concat(String.valueOf(rPort)));
-                // 注销成功
-                if (expiresHeader != null && expiresHeader.getExpires() == 0) {
-                    registerFlag = 2;
-                } else {
-                    registerFlag = 1;
+                if (expiresHeader != null && expiresHeader.getExpires() > 0) {
                     // 判断TCP还是UDP
                     boolean isTcp = false;
                     ViaHeader reqViaHeader = (ViaHeader) request.getHeader(ViaHeader.NAME);
@@ -143,14 +146,29 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
                     }
                     device.setTransport(isTcp ? "TCP" : "UDP");
                 }
-                getServerTransaction(evt).sendResponse(response);
-                // 注册成功
-                if (registerFlag == 1) {
-                    log.info("注册成功! sipId:" + device.getDeviceSipId());
-                    device.setRegisterTime(DateUtils.getNowDate());
-                    finishRegistration(device, sipConfig);
-                } else if (registerFlag == 2) {
-                    log.info("注销成功! deviceId:" + device.getDeviceId());
+                CallIdHeader call = (CallIdHeader) request.getHeader(CallIdHeader.NAME);
+                CSeqHeader sequence = (CSeqHeader) request.getHeader(CSeqHeader.NAME);
+                Lock lock = registrations.get(sipId);
+                lock.lock();
+                try {
+                    if (call == null || sequence == null || expiresHeader == null) {
+                        response = getMessageFactory().createResponse(Response.BAD_REQUEST, request);
+                    } else if (expiresHeader.getExpires() == 0) {
+                        // 先提交注销，再回复。避免收到 200 后立即重注册时仍读到旧状态。
+                        try {
+                            unregister(device, sipConfig, call.getCallId(), sequence.getSeqNumber());
+                        } catch (RuntimeException failure) {
+                            log.warn("SIP 注销未确认，类型 {}", failure.getClass().getSimpleName());
+                            response = getMessageFactory().createResponse(Response.SERVER_INTERNAL_ERROR, request);
+                        }
+                    }
+                    getServerTransaction(evt).sendResponse(response);
+                    if (response.getStatusCode() == Response.OK && expiresHeader.getExpires() > 0) {
+                        finishRegistration(device, sipConfig, call.getCallId(), sequence.getSeqNumber(),
+                                expiresHeader.getExpires());
+                    }
+                } finally {
+                    lock.unlock();
                 }
 
             }
@@ -159,11 +177,40 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
         }
     }
 
-    /** 协议已应答。后续持久化和目录处理各自有成功条件，失败不补发应答。 */
-    private void finishRegistration(SipDevice device, SipConfig config) {
+    /** 同一设备串行处理，旧代次或重复注销不改变当前注册。 */
+    void unregister(SipDevice device, SipConfig config, String callId, long cseq) {
+        String key = "sip:registration:" + device.getDeviceSipId();
+        String last = registrationCache.opsForValue().get(key);
+        int split = last == null ? -1 : last.indexOf(':');
+        if (split <= 0 || !last.substring(split + 1).equals(callId)
+                || cseq <= Long.parseLong(last.substring(0, split))) {
+            return;
+        }
+        if (config != null && positiveId(config.getProductId())) {
+            var outcome = sipDeviceChannelService.unregister(device, config.getProductId());
+            if (outcome.skip() == null || outcome.skip() == SipOfflineBatch.Skip.OFFLINE) {
+                registrationCache.opsForValue().set(key, cseq + ":" + callId, Duration.ofMinutes(1));
+            }
+        }
+    }
+
+    /** 注册已应答。后续持久化和目录处理各自有成功条件，失败不补发应答。 */
+    private void finishRegistration(SipDevice device, SipConfig config, String callId, long cseq, int expires) {
         try {
             String serial = device.getDeviceSipId();
-            if (serial == null || serial.isBlank() || !sipDeviceService.updateDevice(device)) {
+            if (serial == null || serial.isBlank() || callId == null || callId.isBlank() || cseq < 0 || expires < 0) {
+                return;
+            }
+            String key = "sip:registration:" + serial;
+            String last = registrationCache.opsForValue().get(key);
+            int split = last == null ? -1 : last.indexOf(':');
+            boolean current = split > 0 && callId.equals(last.substring(split + 1));
+            if (current && cseq <= Long.parseLong(last.substring(0, split))) {
+                return;
+            }
+            String stamp = cseq + ":" + callId;
+            device.setRegisterTime(DateUtils.getNowDate());
+            if (!sipDeviceService.updateDevice(device)) {
                 return;
             }
             // 默认配置可能没有产品。不能用管理员、首条通道或默认产品补出缺失的归属。
@@ -198,6 +245,7 @@ public class RegisterReqHandler extends ReqAbstractHandler implements Initializi
                 return;
             }
             if (deviceService.confirmSipRegistration(stored, device.getIp())) {
+                registrationCache.opsForValue().set(key, stamp, Duration.ofSeconds(expires));
                 try {
                     onRegister(device);
                 } finally {

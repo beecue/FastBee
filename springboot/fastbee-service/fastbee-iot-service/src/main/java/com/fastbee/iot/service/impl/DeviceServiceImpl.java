@@ -1141,7 +1141,21 @@ public class DeviceServiceImpl implements IDeviceService {
         Device stored = deviceMapper.lockSipRegistration(locked.getDeviceId());
         requireDeviceWrite(sameSipTarget(locked, stored) && Integer.valueOf(3).equals(stored.getStatus()));
 
+        EventLog event = sipStatusEvent(stored, true);
         // 与目标行使用同一关系库。不得提前向外部时序库或控制台声明上线成功。
+        String store = sipLogStore();
+        if ("mysql".equals(store)) {
+            requireDeviceWrite(eventLogMapper.insertEventLog(event) == 1);
+        } else {
+            // 原 TDengine 使用编号构造子表名，无法安全表示的目标不得交给动态表名。
+            requireDeviceWrite(!"taos".equals(store) || event.getSerialNumber().matches("[A-Za-z0-9_]{1,50}"));
+            requireDeviceWrite(DeviceMapper.validSipDelivery(store, "P", null));
+            requireDeviceWrite(deviceMapper.queueSipOnline(store, event) == 1);
+        }
+        return true;
+    }
+
+    private static EventLog sipStatusEvent(Device stored, boolean online) {
         EventLog event = new EventLog();
         event.setDeviceId(stored.getDeviceId());
         event.setDeviceName(stored.getDeviceName());
@@ -1153,20 +1167,23 @@ public class DeviceServiceImpl implements IDeviceService {
         event.setCreateTime(DateUtils.getNowDate());
         event.setIsMonitor(0);
         event.setMode(3);
-        event.setLogType(5);
-        event.setIdentify("online");
-        event.setLogValue("1");
-        event.setRemark("设备上线");
-        String store = sipLogStore();
-        if ("mysql".equals(store)) {
-            requireDeviceWrite(eventLogMapper.insertEventLog(event) == 1);
-        } else {
-            // 原 TDengine 使用编号构造子表名，无法安全表示的目标不得交给动态表名。
-            requireDeviceWrite(!"taos".equals(store) || event.getSerialNumber().matches("[A-Za-z0-9_]{1,50}"));
-            requireDeviceWrite(DeviceMapper.validSipDelivery(store, "P", null));
-            requireDeviceWrite(deviceMapper.queueSipOnline(store, event) == 1);
-        }
-        return true;
+        event.setLogType(online ? 5 : 6);
+        event.setIdentify(online ? "online" : "offline");
+        event.setLogValue(online ? "1" : "0");
+        event.setRemark(online ? "设备上线" : "设备离线");
+        return event;
+    }
+
+    @Override
+    @DSTransactional(propagation = DsPropagation.MANDATORY, rollbackFor = Exception.class)
+    public void unregisterSipDevice(Device device) {
+        // 与超时离线一致，外置日志无法提供同一事务的写入回执。
+        requireDeviceWrite(TransactionContext.getXID() != null && Integer.valueOf(3).equals(device.getStatus())
+                && "mysql".equals(sipLogStore()));
+        requireDeviceWrite(deviceMapper.markSipOffline(device) == 1);
+        Device stored = deviceMapper.lockSipRegistration(device.getDeviceId());
+        requireDeviceWrite(sameSipTarget(device, stored) && Integer.valueOf(4).equals(stored.getStatus()));
+        requireDeviceWrite(eventLogMapper.insertEventLog(sipStatusEvent(stored, false)) == 1);
     }
 
     /** 以实际选中的日志实现为准。不把未知实现回落到 MySQL。 */

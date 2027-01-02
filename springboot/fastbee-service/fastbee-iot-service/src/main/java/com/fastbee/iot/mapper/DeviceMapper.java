@@ -48,6 +48,8 @@ public interface DeviceMapper
 
     int acknowledgeSipOnline(@Param("store") String store, @Param("id") Long id, @Param("ticket") String ticket);
 
+    int markSipOffline(@Param("before") Device before);
+
     int markSipOnline(@Param("before") Device before, @Param("ip") String ip);
 
     /** 先查当前可见设备，历史编号只在日志表过滤。 */

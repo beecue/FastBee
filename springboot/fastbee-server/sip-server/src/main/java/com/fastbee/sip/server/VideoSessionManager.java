@@ -6,6 +6,7 @@ import com.fastbee.sip.enums.SessionType;
 import com.fastbee.sip.model.InviteInfo;
 import com.fastbee.sip.model.VideoSessionInfo;
 import com.fastbee.sip.util.SipUtil;
+import com.google.common.util.concurrent.Striped;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.ObjectUtils;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.Lock;
 
 import static java.util.Collections.emptyList;
 
@@ -24,6 +26,7 @@ public class VideoSessionManager {
     private RedisCache redisCache;
 
     private final ConcurrentHashMap<String, ClientTransaction> sessionMap = new ConcurrentHashMap<>();
+    private final Striped<Lock> cacheLocks = Striped.lazyWeakLock(1024);
 
     public String createPlaySsrc(String domain) {
         return SipUtil.getPlaySsrc(domain);
@@ -33,16 +36,54 @@ public class VideoSessionManager {
         return SipUtil.getPlayBackSsrc(domain);
     }
 
-    public void put(VideoSessionInfo info, ClientTransaction client) {
+    private String sessionKey(VideoSessionInfo info) {
         String ssrc = info.getSsrc();
         if (info.getType() == SessionType.play || info.getType() == SessionType.playrecord) {
             ssrc = info.getType().name();
         }
-        String key = RedisKeyBuilder.buildStreamCacheKey(info.getDeviceId(), info.getChannelId(), info.getStream(), ssrc);
-        redisCache.setCacheObject(key, info);
-        if (!ObjectUtils.isEmpty(client)) {
-            key = RedisKeyBuilder.buildStreamCacheKey(info.getDeviceId(), info.getChannelId(), info.getStream(), info.getSsrc());
-            sessionMap.put(key, client);
+        return RedisKeyBuilder.buildStreamCacheKey(info.getDeviceId(), info.getChannelId(), info.getStream(), ssrc);
+    }
+
+    private boolean current(String key, VideoSessionInfo info) {
+        VideoSessionInfo cached = redisCache.getCacheObject(key);
+        return cached != null && Objects.equals(cached.getSsrc(), info.getSsrc())
+                && cached.getPlayRequestedAt() == info.getPlayRequestedAt();
+    }
+
+    public void put(VideoSessionInfo info, ClientTransaction client) {
+        String key = sessionKey(info);
+        Lock lock = cacheLocks.get(key);
+        lock.lock();
+        try {
+            // 只有新的 INVITE 可以创建点播会话。异步媒体回调不能复活已关闭的流或覆盖新一轮。
+            if (client == null && (info.getType() == SessionType.play || info.getType() == SessionType.playrecord)
+                    && !current(key, info)) {
+                return;
+            }
+            redisCache.setCacheObject(key, info);
+            if (client != null) {
+                String transactionKey = RedisKeyBuilder.buildStreamCacheKey(info.getDeviceId(), info.getChannelId(),
+                        info.getStream(), info.getSsrc());
+                sessionMap.put(transactionKey, client);
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Redis 中点播以类型为键，本地事务以 SSRC 为键。两者必须按同一轮 INVITE 清理。
+    public void removeClosed(VideoSessionInfo info) {
+        String key = sessionKey(info);
+        Lock lock = cacheLocks.get(key);
+        lock.lock();
+        try {
+            if (current(key, info)) {
+                redisCache.deleteObject(key);
+                sessionMap.remove(RedisKeyBuilder.buildStreamCacheKey(info.getDeviceId(), info.getChannelId(),
+                        info.getStream(), info.getSsrc()));
+            }
+        } finally {
+            lock.unlock();
         }
     }
 

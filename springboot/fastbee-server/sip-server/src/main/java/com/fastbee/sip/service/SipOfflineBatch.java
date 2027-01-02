@@ -41,6 +41,12 @@ public final class SipOfflineBatch {
 
         private Attempt() {}
 
+        public static Attempt beginUnregister() {
+            Attempt attempt = new Attempt();
+            attempt.begin();
+            return attempt;
+        }
+
         public void begin() {
             if (started || TransactionContext.getXID() == null) {
                 throw new IllegalStateException("SIP 缺少独立事务");

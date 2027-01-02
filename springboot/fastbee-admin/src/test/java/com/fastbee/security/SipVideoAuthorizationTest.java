@@ -4,6 +4,8 @@ import com.alibaba.fastjson.JSONObject;
 import com.fastbee.common.annotation.RateLimiter;
 import com.fastbee.common.core.domain.entity.SysUser;
 import com.fastbee.common.core.domain.model.LoginUser;
+import com.fastbee.common.core.redis.RedisCache;
+import com.fastbee.common.core.redis.RedisKeyBuilder;
 import com.fastbee.data.controller.media.PlayerController;
 import com.fastbee.data.controller.media.ZmlHookController;
 import com.fastbee.framework.aspectj.RateLimiterAspect;
@@ -11,6 +13,7 @@ import com.fastbee.framework.web.service.PermissionService;
 import com.fastbee.sip.domain.MediaServer;
 import com.fastbee.sip.domain.SipDevice;
 import com.fastbee.sip.domain.SipDeviceChannel;
+import com.fastbee.sip.enums.SessionType;
 import com.fastbee.sip.mapper.MediaServerMapper;
 import com.fastbee.sip.mapper.SipDeviceChannelMapper;
 import com.fastbee.sip.model.Stream;
@@ -39,6 +42,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
+import javax.sip.ClientTransaction;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.time.Duration;
@@ -141,6 +145,15 @@ public class SipVideoAuthorizationTest {
 
     @Test
     public void secondViewerReusesPendingSipSessionAndExpiredSessionCanRestart() throws Exception {
+        assertSipRestart(true);
+    }
+
+    @Test
+    public void stoppedSessionWithoutAListenerRestartsInsideTheStartupWindow() throws Exception {
+        assertSipRestart(false);
+    }
+
+    private void assertSipRestart(boolean expired) throws Exception {
         PlayServiceImpl play = new PlayServiceImpl();
         ISipCmd sip = mock(ISipCmd.class);
         VideoSessionManager sessions = mock(VideoSessionManager.class);
@@ -165,20 +178,77 @@ public class SipVideoAuthorizationTest {
         when(sessions.getSessionInfo(DEVICE, CHANNEL, STREAM, null)).thenReturn(null, pending);
         when(sip.playStreamCmd(device, CHANNEL, false)).thenReturn(pending);
         when(hooks.updateStream(pending)).thenReturn(current);
+        MediaServer node = new MediaServer();
+        when(media.selectMediaServerByServerId(NODE)).thenReturn(node);
+        JSONObject listeners = JSONObject.parseObject("{\"code\":0,\"data\":[{\"stream_id\":\"" + STREAM
+                + "\",\"port\":30000}]}");
+        when(api.listRtpServer(node)).thenReturn(listeners);
+        when(api.getRtpInfo(node, STREAM)).thenReturn(JSONObject.parseObject("{\"code\":0,\"exist\":false}"));
 
         assertSame(current, play.play(DEVICE, CHANNEL, false));
         assertSame(current, play.play(DEVICE, CHANNEL, false));
         verify(sip, times(1)).playStreamCmd(device, CHANNEL, false);
         verifyNoMoreInteractions(sip);
-        verifyNoInteractions(api);
+        verify(api).listRtpServer(node);
+        verifyNoMoreInteractions(api);
 
-        pending.setPlayRequestedAt(0);
+        if (expired) {
+            pending.setPlayRequestedAt(0);
+        } else {
+            listeners.getJSONArray("data").clear();
+        }
         VideoSessionInfo restarted = session(NODE, STREAM, "ssrc-2");
         Stream replacement = new Stream();
         when(sip.playStreamCmd(device, CHANNEL, false)).thenReturn(restarted);
         when(hooks.updateStream(restarted)).thenReturn(replacement);
         assertSame(replacement, play.play(DEVICE, CHANNEL, false));
         verify(sip).streamByeCmd(device, CHANNEL, STREAM, null);
+        verify(sip, times(2)).playStreamCmd(device, CHANNEL, false);
+
+        // A stale unregister notification must not interrupt a live replacement.
+        pending.setPlayRequestedAt(0);
+        when(api.getRtpInfo(node, STREAM)).thenReturn(
+                JSONObject.parseObject("{\"code\":0,\"exist\":true,\"local_port\":30000}"));
+        assertSame(current, play.play(DEVICE, CHANNEL, false));
+        verifyNoMoreInteractions(sip);
+    }
+
+    @Test
+    public void closingPlayRemovesTypeKeyAndLateHooksCannotReviveOrOverwriteIt() throws Exception {
+        VideoSessionManager sessions = new VideoSessionManager();
+        RedisCache redis = mock(RedisCache.class);
+        inject(sessions, "redisCache", redis);
+        String key = RedisKeyBuilder.buildStreamCacheKey(DEVICE, CHANNEL, STREAM, "play");
+        Map<String, VideoSessionInfo> values = new HashMap<>();
+        doAnswer(call -> {
+            values.put(call.getArgument(0), call.getArgument(1));
+            return null;
+        }).when(redis).setCacheObject(anyString(), any(VideoSessionInfo.class));
+        when(redis.getCacheObject(anyString())).thenAnswer(call -> values.get(call.getArgument(0)));
+        when(redis.deleteObject(anyString())).thenAnswer(call -> values.remove(call.getArgument(0)) != null);
+
+        VideoSessionInfo old = session(NODE, STREAM, "ssrc-1");
+        old.setType(SessionType.play);
+        old.setPlayRequestedAt(1L);
+        ClientTransaction first = mock(ClientTransaction.class);
+        sessions.put(old, first);
+        assertSame(old, values.get(key));
+        assertSame(first, sessions.getclientTransaction(old));
+        sessions.removeClosed(old);
+        assertTrue(values.isEmpty());
+        assertNull(sessions.getclientTransaction(old));
+        sessions.put(old, null);
+        assertTrue(values.isEmpty());
+
+        VideoSessionInfo replacement = session(NODE, STREAM, "ssrc-1");
+        replacement.setType(SessionType.play);
+        replacement.setPlayRequestedAt(2L);
+        ClientTransaction second = mock(ClientTransaction.class);
+        sessions.put(replacement, second);
+        sessions.put(old, null);
+        sessions.removeClosed(old);
+        assertSame(replacement, values.get(key));
+        assertSame(second, sessions.getclientTransaction(replacement));
     }
 
     @Test
